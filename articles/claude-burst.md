@@ -1,6 +1,6 @@
 ---
 title: "Claude Code Max(5x)のWeekly limit、ついにBurstに成功する"
-emoji: "📝"
+emoji: "💥"
 type: "tech"
 published: true
 topics: ["ClaudeCode", "Fable"]
