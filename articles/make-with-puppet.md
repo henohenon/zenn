@@ -309,6 +309,28 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
 
 これが正解！とはまだ言い切れない。
 
+# StageCamera
+本ゲームには、実際に演じている番組の映像として三人称視点のカメラがあります。
+この映像はゲーム中のプレイヤー正面の返しのモニターで見える他、外から見ている人にも見えるようになっています。
+![ゲームの中ではプレイヤー正面のモニターに、ゲームの外では見ている人の画面に、同じステージの映像が映る](/images/puppet-stage-overview.png)
+
+カメラ自体はLayerとかRenderTextureを設定してあるシンプルなものです。
+![ステージカメラのInspector。ProjectionはOrthographic、Culling MaskはDefaultとOnlyStageCamera、Output TextureはStageCameraTexture](/images/puppet-stage-camera-inspector.png =430x)
+
+一方配信は色々あって、2回別の実装をしています。
+
+## Spout
+最初は、Spoutと言うWindows上でリアルタイムなテクスチャのやりとりをしてくれるやつを使いました。
+https://github.com/leadedge/Spout2
+https://github.com/keijiro/KlakSpout
+上のSpout2が本体で、そのUnity版がKlakSpout。Unity内でSpoutSenderコンポーネントでいい感じに出力してあげて、Spout2のreleaseにあるspout-recieber.exeで見る。と言う形式ですね。
+
+spout-recieverの操作感とかが若干特殊なのと、詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結でそんな重くなさそうだし、手軽に試せたので割とおすすめできるかもしれん。
+
+## 
+
+
+
 # 全体制御
 まず、ゲーム全体の流れがこんな感じ。
 
@@ -458,30 +480,76 @@ flowchart LR
 ```
 
 ## XrInitFlow
-誰だお前は！
+誰だお前は！と言うところですが、実は前述のフローの手前に、XRの起動とハンドトラッキングの手を取得するためのフローが存在します。
 
 ```mermaid
-flowchart TD
-  Start([開始]) --> Get[[両手を取得する<br>（右の図へ）]]
-  Get --> Give[手を使うクラスたちに配る]
-  Give --> Next([チュートリアルへ])
-
-  Sub([両手を取得する]) --> IsXr{XRで動かす？}
-  IsXr -->|はい| Boot[XRを起動]
-  Boot --> Wait[ハンドトラッキングの<br>準備を待つ]
-  Wait --> Done([取得できた])
-  IsXr -->|いいえ| Fake[自前の手を使う]
-  Fake --> Done
-
-  classDef link fill:#5932FF,stroke:#5932FF,color:#fff
-  class Get,Sub link
+classDiagram
+  class GameFlow { +Run() UniTask }
+  class XrInitFlow { +Run() UniTask }
+  class InFlow { +Run() UniTask }
+  class CutsFlow { +Run() UniTask }
+  class OutFlow { +Run() UniTask }
+  class CutExecutorBase {
+    <<abstract>>
+    +Exec() UniTask~bool~
+  }
+  GameFlow --> XrInitFlow : 最初に1回だけ
+  GameFlow --> InFlow : チュートリアル
+  GameFlow --> CutsFlow : カット
+  GameFlow --> OutFlow : エンディング
+  CutsFlow --> "5" CutExecutorBase : 順番に実行
+  style XrInitFlow fill:#5932FF,stroke:#5932FF,color:#fff
 ```
 
+コードとしては、前述のFlow群がLoopに包まれていて、それを発火するのはRunになってる。と言う構造ですね。`_init`が`XrInitFlow`。
 
-# NonXrMode
-前回、SketchKnightsの時にXRのシミュレーターが動かない、起動が遅いというを痛いほど体験していたこと、ハンドトラッキングの操作性があまりよくないことから、NonXrModeを実装しました。
+```cs
+public async UniTask Run(CancellationToken token)
+{
+    using var linkedCts = // 略
+    await _init.Run(linkedCts.Token);
+    _input.ResetController(this);
+    Loop(linkedCts.Token).Forget();
+}
 
-## XrProvider
+private async UniTaskVoid Loop(CancellationToken token)
+{
+    _looping = true;
+    using var linkedCts = // 略
+    _audio.PlayOpBgm();
+    await _in.Run(linkedCts.Token);
+    // ...
+}
+```
+
+### Loop()
+このゲームのゲームループは、エンディングまでいったら終了で、Rボタンでシーンリロードと言う構成です。同一シーンによる自動ループなどは存在しません。
+
+```mermaid
+flowchart LR
+  Load([シーン読み込み]) --> Init[XrInitFlow]
+  subgraph Loop["Loop()：1回しか回らない"]
+    direction LR
+    In[InFlow] --> Cuts[CutsFlow] --> Out[OutFlow]
+  end
+  Init --> In
+  Out --> Stop([終了<br>そのまま止まる])
+  Stop -.->|Rボタンで<br>シーンリロード| Load
+  Out x-.-x|自動では<br>戻らない| In
+```
+
+にもかかわらず`Loop()`や`_looping`があるのか。これは単純にやれたらやりたいなーやれたらやるか〜〜と言う浅い考えでウジウジ作ってたからですね〜。やるならやるで覚悟決めて作りきる、やらないならやらないでシンプルにまとめる。の方が良かったです。中途半端ダメ絶対。めっちゃ良くない。
+
+#### Q. そもそもシーンリロードじゃダメなんですか？
+A. シーンロードにはスパイクが発生する→エンジニアのロマンが詰まっている
+
+とはいえいいことばかりではなくて、シーンリロードによるオブジェクト類の強引な初期化が手動リロードにはありません。シーンリロードの方が絶対確実だしシンプルなのだな。
+途中から同一シーンループを追加するコストは非常に重くのしかかるし、人形がゲームが終わったら倒れ込んで、次のプレイヤーで倒れた人形が再び立ち上がる〜と言う構造が非常に美しく...！みたいなことをしてたらこうなってしまった。次は明確に作ります。
+
+### NonXrMode
+前回、[SketchKnights](https://note.com/mofurune/n/ncc7e92b1cd70)の時にXRシミュレーターが動かない、起動が遅いなど色々辛みを感じていたこと、ハンドトラッキングの操作性があまりよくないことから、今回はNonXrModeを実装しました。
+
+#### XrProvider
 次のような感じですね。
 ```cs
 public class XrProvider: MonoBehaviour{
@@ -517,7 +585,7 @@ public class XrProvider: MonoBehaviour{
 
 今思うとココこそVContainerの依存解決すべきだろ感がすごいんですが、XrProviderを独立させて作って満足しちゃってますね。まぁ比較的使いまわしができそうなのはいいけど。
 
-### 手動起動
+#### 手動起動
 
 1. `Project Settings > XR Plug-in Management>💻>Initialize XR on Startup`をオフに。
 
@@ -582,7 +650,7 @@ public class HandTrackingData
 # 開発用機能
 
 # その他
-## 配信カメラ
+
 ## 指ぬき
 ## 糸
 # モデル
