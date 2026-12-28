@@ -309,137 +309,8 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
 
 これが正解！とはまだ言い切れない。
 
-# StageCamera
-本ゲームには、実際に演じている番組の映像として三人称視点のカメラがあります。
-この映像はゲーム中のプレイヤー正面の返しのモニターで見える他、外から見ている人にも見えるようになっています。
-![ゲームの中ではプレイヤー正面のモニターに、ゲームの外では見ている人の画面に、同じステージの映像が映る](/images/puppet-stage-overview.png)
-
-カメラ自体はLayerとかRenderTextureを設定してあるシンプルなものです。
-![ステージカメラのInspector。ProjectionはOrthographic、Culling MaskはDefaultとOnlyStageCamera、Output TextureはStageCameraTexture](/images/puppet-stage-camera-inspector.png =430x)
-
-一方配信は色々あって、2回別の実装をしています。
-
-## Spout
-最初は、Spoutと言うWindows上でリアルタイムなテクスチャのやりとりをしてくれるやつを使いました。
-https://github.com/leadedge/Spout2
-https://github.com/keijiro/KlakSpout
-上のSpout2が本体で、そのUnity版がKlakSpout。Unity内でSpoutSenderコンポーネントでいい感じに出力してあげて、Spout2のreleaseにあるspout-recieber.exeで見る。と言う形式ですね。
-
-spout-recieverの操作感とかが若干特殊なのと、詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結でそんな重くなさそうだし、手軽に試せたので割とおすすめできるかもしれん。
-
-## WebSocket
-次に現在の手法で、アプリ内でサーバーを立ててそこからWebSocket配信をしています。
-
-```cs
-public void Start()
-{
-    // ポート8080の /ws で待つ。つながったら Serve が呼ばれる
-    _listener = new WebSocketListener(_settings.StageStreamPort, "/ws", Serve);
-    _listener.Start();
-}
-```
-
-シーケンス図にしてみるとこんな感じで、ブラウザ側は静的HTML/JSですね。Unityアプリのインパクトはありますが、非常にお手本みたいなWebSocket通信かなと思います。
-
-```mermaid
-%%{init: {'sequence': {'mirrorActors': false}}}%%
-sequenceDiagram
-    box rgba(110,130,255,0.10) Unityアプリ
-        participant Lis as WebSocketListener
-        participant Srv as StageStreamServer
-        participant Ses as StageStreamSession
-    end
-    box rgba(255,160,50,0.18) ブラウザ
-        participant Page as stage.html
-    end
-
-    Note over Lis,Page: 起動
-    Srv->>Lis: Start()
-    Lis->>Lis: TcpListener.Start()
-    Note over Lis: 127.0.0.1:8080 で待ち受け
-
-    Note over Lis,Page: 接続
-    Page->>Lis: TCP接続
-    Page->>+Lis: GET /ws（Upgrade: websocket）
-    Lis->>Lis: WebSocketHandshake.TryAccept()
-    Lis-->>Page: 101 Switching Protocols
-    Lis->>+Srv: Serve(ws)
-    Srv->>+Ses: Run()
-
-    Note over Lis,Page: 通信
-    par 映像の送信
-        Ses-)Page: JPEG（バイナリ）
-    and 操作の受信
-        Page-)Ses: 操作名（テキスト）
-        Ses-)Srv: OnCommand(操作名)
-    end
-
-    Note over Lis,Page: 切断
-    Page-)Ses: Close
-    Ses-->>-Srv: 終了
-    Srv-->>-Lis: 終了
-    Lis-)-Page: Close
-```
-
-でWebSocketにjpegを次のような流れで投げるわけです。
-
-```mermaid
-%%{init: {'sequence': {'mirrorActors': false}}}%%
-sequenceDiagram
-    box rgba(110,130,255,0.10) Unityアプリ
-        participant Cam as Stage<br/>Camera
-        participant Srv as StageStream<br/>Server
-        participant Enc as RenderTexture<br/>JpgEncoder
-        participant Feed as FrameFeed
-        participant Ses as StageStream<br/>Session
-    end
-    box rgba(255,160,50,0.18) ブラウザ
-        participant Page as stage.html
-    end
-
-    par フレームの生成
-        loop 1/15秒ごと（接続がある場合）
-            Srv->>+Cam: RenderCount
-            Cam-->>-Srv: 描画回数
-            opt 前回の送信後に描画あり
-                Srv-)+Enc: EncodeAsync(Texture)
-                Note over Enc: GPUから非同期で読み出し<br/>別スレッドでJPEGに圧縮
-                Enc-->>-Srv: JPEG
-                Srv->>Feed: Publish(JPEG)
-                Note over Feed: 最新フレームを更新
-            end
-        end
-    and フレームの送信（接続ごと）
-        loop 接続中
-            Ses->>+Feed: WaitNewer(送信済み番号)
-            Feed-->>-Ses: 最新フレーム
-            Ses-)Page: JPEG（64KBごとに分割）
-        end
-    end
-```
-```mermaid
-flowchart TD
-    subgraph app[Unityアプリ]
-        direction TD
-        rt["RenderTexture<br/>GPU上の画像"]
-        raw["生の画素データ<br/>約4.2MB"]
-        jpg["JPEG<br/>約220KB"]
-        rt -->|"AsyncGPUReadback<br/>で読み出し"| raw
-        raw -->|"別スレッドで<br/>圧縮"| jpg
-    end
-    subgraph web[ブラウザ]
-        direction TD
-        blob["JPEG<br/>約220KB"]
-        cv["canvas<br/>画面に表示"]
-        blob -->|"画像に戻して<br/>描画"| cv
-    end
-    jpg ==>|"WebSocket<br/>64KBごとに分割"| blob
-    style app fill:#6e82ff1a,stroke:#9370db
-    style web fill:#ffa0322e,stroke:#9370db
-```
-
-# カット制御
 # 人形の制御
+## オブジェクトの切り替え
 本ゲームではカットに応じて、様々な姿の人形が登場し、またそれぞれ可動可能範囲や軸が違ったりします。
 ![カットごとの人形の比較。桃から誕生は両腕が上下、お供探しは左腕が前後、鬼との決戦は右腕が前後に動く。固定の関節は灰色の四角](/images/puppet-preset-compare.png)
 
@@ -449,7 +320,24 @@ flowchart TD
 
 なおPresetsはステージ上のオブジェクトにも同様にあてがわれています。
 
-# その他UI・演出
+## 入力の伝達
+指の曲げ具合は、毎フレームこんな感じでバケツリレーされていきます。
+
+```mermaid
+flowchart LR
+  P["HandsInputProcessor<br>指の曲げ具合"] --> G[GameFlow]
+  G --> Pu[PuppetController]
+  G --> C[CutsFlow]
+  G --> I[InFlow]
+  C --> E[CutExecutor]
+  E -->|使う指だけ| Pu
+  E --> J["IJudge<br>お題の判定"]
+  I --> J
+  Pu --> S["ServoController<br>関節を動かす"]
+```
+
+# その他演出
+## ステージ
 ## カンペUI
 めくれて指示が出るUI！XRのUI感があって非常に好き。
 ![カンペがめくれて、ナレーション、お題、成功と切り替わる](/images/puppet-cuecard-flip.gif)
@@ -634,32 +522,410 @@ private void Apply(CueCardModel model)
 ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかった。
 
 
-## 指ぬき
+## 指ぬき/糸
+### 指ぬき
 ゲームのコア、ポーズに対するインタラクションなのでそこそこ作りこんでいたり
 ![指ぬきの4つの状態。使わない、曲げて、伸ばして、成功](/images/puppet-thimble-states.png)
 
 ![値が0から1に近づくと、指ぬきの色が赤から緑に変わる](/images/puppet-thimble-gradient.gif)
 
-頑張ってるが、逆に指を見るゲームになってしまうとかがあったりして、悩ましい。
+するが、逆に指を見るゲームになってしまうなどがあって、ゲームデザインの面で非常に苦戦している。
 
-
-## 糸
+### 糸
 ![糸の3つの状態。接続中、使う、使わない](/images/puppet-wire-states.png)
 
 ![指先から糸が伸びて、人形につながる](/images/puppet-wire-connect.gif)
 
 
+### 実装
+指ぬきが自作のメッシュ+lilToon、糸がLineRenderer+独自Shareder。
 
-# 全体制御
-まず、ゲーム全体の流れがこんな感じ。
+```cs
+public class ControllableHighlighter: MonoBehaviour
+{
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
+
+    [SerializeField]
+    private Color from;
+    [SerializeField]
+    private Color to;
+    [SerializeField]
+    private Color disable;
+    [SerializeField]
+    private MeshRenderer render;
+    [HorizontalLine]
+    [SerializeField]
+    private GameObject arrowRoot;
+    [SerializeField]
+    private GameObject inArrow;
+    [SerializeField]
+    private GameObject outArrow;
+
+    private bool _energized = false;
+    private float _outlineWidth = float.NaN;
+    private bool _prevSuccess = false;
+
+    public void SetProgress(float ratio)
+    {
+        if (!_energized) return;
+        render.material.SetColor(ColorId, Color.Lerp(from, to, Mathf.Clamp01(ratio)));
+        var success = 1 <= ratio;
+        SetOutline(success);
+        _prevSuccess = success;
+        if (arrowRoot != null) arrowRoot.SetActive(!success);
+    }
+
+    public void SetDirection(ArrowDirection direction)
+    {
+        if (direction == ArrowDirection.None)
+        {
+            inArrow.SetActive(false);
+            outArrow.SetActive(false);
+            return;
+        }
+        if (inArrow != null) inArrow.SetActive(direction == ArrowDirection.Inside);
+        if (outArrow != null) outArrow.SetActive(direction == ArrowDirection.Outside);
+    }
+
+    private void SetOutline(bool active)
+    {
+        if (float.IsNaN(_outlineWidth))
+        {
+            _outlineWidth = render.sharedMaterial.GetFloat(OutlineWidthId);
+        }
+        render.material.SetFloat(OutlineWidthId, active ? _outlineWidth : 0f);
+    }
+
+    public virtual void SetEnergized(bool value)
+    {
+        _energized = value;
+        if (_energized)
+        {
+            SetProgress(0);
+        }
+        else
+        {
+            render.material.SetColor(ColorId, disable);
+            SetOutline(false);
+            SetDirection(ArrowDirection.None);
+            if (arrowRoot != null) arrowRoot.SetActive(false);
+            _prevSuccess = false;
+        }
+    }
+}
+```
+
+```cs
+[RequireComponent(typeof(LineRenderer))]
+public class WireController : MonoBehaviour
+{
+    private static readonly int EnergyProperty = Shader.PropertyToID("_Energy");
+
+    [SerializeField] private Transform start;
+    [SerializeField] private Transform end;
+    [SerializeField, Range(0, 1)] public float Ratio = 0;
+
+    private LineRenderer _line;
+    private float _lastRatio = -1f;
+
+    public void SetEnergy(float value)
+    {
+        if (_line == null) _line = GetComponent<LineRenderer>();
+        _line.material.SetFloat(EnergyProperty, Mathf.Clamp01(value));
+    }
+
+    private void Awake()
+    {
+        _line = GetComponent<LineRenderer>();
+        _line.positionCount = 2;
+    }
+
+    private void Update()
+    {
+        if (!start || !end) return;
+
+        if (Math.Abs(_lastRatio - Ratio) > float.Epsilon)
+        {
+            _lastRatio = Ratio;
+        }
+
+        _line.SetPosition(0, start.position);
+        _line.SetPosition(1, Vector3.Lerp(start.position, end.position, _lastRatio));
+    }
+}
+```
+
+ここまではいらんくね感がつよい
+
+## チュートリアル
+
+# カットの制御
+## CutsFlow
+ゲームコアのループ部分。フローチャートは次で、
 
 ```mermaid
 flowchart LR
-  Start([起動]) --> Tutorial[チュートリアル]
-  Tutorial --> Cut[カットを演じる]
-  Cut --> More{次のカットは？}
+  Start([開始]) --> Cut[[カットを演じる]]
+  Cut --> More{次の<br>カットは？}
   More -->|ある| Cut
-  More -->|ない| Ending([エンディング])
+  More -->|ない| Ending([エンディングへ])
+```
+
+「カットを演じる」の中身はこう。
+
+```mermaid
+flowchart LR
+  Start([開始]) --> Show[お題と舞台<br>を出す]
+  Show --> Pose[ポーズをとる<br>（制限時間あり）]
+  Pose --> Save[ハイライト<br>を残す]
+  Save --> Judge{お題<br>クリア？}
+  Judge -->|できた| Success[成功！]
+  Judge -->|できなかった| Failed[失敗...]
+  Success --> Done([次へ])
+  Failed --> Done
+```
+
+左側の実行部分は次のような実装。
+
+```cs
+public async UniTask Run(CancellationToken token)
+{
+    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, _cts.Token);
+    _audio.PlayPlayingBgm();
+    foreach (var e in _executors)
+    {
+        await ExecCut(e, linkedCts.Token);
+    }
+}
+
+private async UniTask<bool> ExecCut(CutExecutorBase cut, CancellationToken token, float? timeout = null)
+{
+    using var linkedCts = // 略
+    _currentCut = _injector.Inject(cut);
+    Debug.Log("cut started: " + _currentCut.Title);
+
+    try
+    {
+        var result = await _currentCut.Exec(linkedCts.Token, timeout);
+        Debug.Log("cut result: " + result);
+        return result;
+    }
+    catch (Exception e) { /* 略 */ }
+    finally
+    {
+        _currentCut?.Dispose();
+        _currentCut = null;
+    }
+}
+```
+(不思議な実装をしているので、不思議な記法になっていますね...`_injector.Inject(cut);`)
+
+### カットの実行
+InFlow後半のチュートリアルと、CutsFlowの実行にて共通して使われている、お題がでてそれに回答する。という部分の実装を見ていこうと思います。
+
+えー本プロジェクト最大の闇実装、CutExecutorです。
+
+```mermaid
+classDiagram
+  class CutsFlow { +Run() UniTask }
+  class CutExecutorBase {
+    <<abstract>>
+    +Exec() UniTask~bool~
+  }
+  class JudgeExecutor
+  class UntilJudgeExecutor
+  class FreedomExecutor
+  class IJudge {
+    <<interface>>
+    +Success bool
+  }
+  CutsFlow --> "5" CutExecutorBase : 順番に実行
+  CutExecutorBase <|-- JudgeExecutor : 制限時間内にお題
+  CutExecutorBase <|-- UntilJudgeExecutor : できるまで待つ
+  CutExecutorBase <|-- FreedomExecutor : 時間まで自由演技
+  JudgeExecutor --> IJudge : 成功判定
+  UntilJudgeExecutor --> IJudge : 成功判定
+```
+
+全体像はこんな感じ。
+
+こんな感じの基礎があり、
+```cs
+public abstract class CutExecutorBase : IDisposable, IHandController
+{
+    [Inject]
+    public void Initialize(/* 略 */);
+    
+    public abstract UniTask<bool> Exec(CancellationToken token = default, float? t = null);
+    public virtual void Tick(); 
+    public virtual void Input(HandInput input);
+    public void Dispose();
+}
+```
+
+それを適宜overrideして実装していく感じ。
+
+```cs:UntilJudgeExecutor.cs
+public override async UniTask<bool> Exec(CancellationToken token = default, float? t = null)
+{
+    using var linkedCts = // 略
+
+    CueCard.Challenge(Texts);
+    ShowStageAsync().Forget();
+    Stage.ApplyInputs(enableInputs);
+
+    await UniTask.WaitUntil(() => judge.Success, cancellationToken: linkedCts.Token);
+
+    Stage.ClearPresets();
+    Stage.ClearInputs();
+
+    Recorder.Save();
+    StageCamera.Pause();
+
+    CueCard.Success();
+    await UniTask.WaitForSeconds(GameSettings.ChallengeResultDuration, cancellationToken: linkedCts.Token);
+    CueCard.Empty();
+
+    return true;
+}
+```
+
+### Judge
+
+ジャッジという概念があって、
+```cs
+public interface IJudge: IHandController
+{
+    bool Success { get; }
+    float Progress { get; }
+    void Tick();
+}
+```
+
+Inputだったらこんなかんじ
+```cs
+public class InputJudge: IJudge
+{
+    // ...
+    
+    public bool Success
+    {
+        get
+        {
+            var distance = Mathf.Abs(target - currentValue);
+            return distance <= range;
+        }
+    }
+
+    public virtual float Progress
+    {
+        get
+        {
+            var distance = Mathf.Abs(target - currentValue);
+            var p = 1f - Mathf.Clamp01(distance - range);
+            return p;
+        }
+    }
+
+    public virtual void Tick()
+    {
+        var p = Progress;
+        progress?.SetProgress(p);
+        direction?.SetDirection(target - currentValue);
+    }
+
+    public void Input(HandInput input)
+    {
+        if (input.type == type) currentValue = input.value;
+    }
+}
+```
+
+これらを組み合わせて、1つのお題の判定になります。
+
+```mermaid
+flowchart LR
+  L([左人差し指の値]) --> I1["InputJudge<br>目標値に近い？"]
+  R([右人差し指の値]) --> I2["InputJudge<br>目標値に近い？"]
+  I1 --> A["AndJudge<br>全部成功？"]
+  I2 --> A
+  A --> K["KeepJudge<br>3秒続いた？"]
+  K --> S([お題クリア])
+```
+
+実際のカットのデータはこんな感じ。(数字は指の目標値。0で伸ばす、1で曲げる)
+
+```mermaid
+%%{init: {'flowchart': {'nodeSpacing': 14}}}%%
+flowchart LR
+  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"]
+  C1 --> K1["KeepJudge<br>3秒"] --> A1[AndJudge]
+  A1 --> I11["InputJudge：左人差し指 1"]
+  A1 --> I12["InputJudge：右人差し指 1"]
+
+  Cuts --> C2["桃から誕生<br>JudgeExecutor"]
+  C2 --> K2["KeepJudge<br>3秒"] --> A2[AndJudge]
+  A2 --> I21["InputJudge：左人差し指 0"]
+  A2 --> I22["InputJudge：右人差し指 0"]
+  A2 --> I23["InputJudge：左薬指 0.5"]
+  A2 --> I24["InputJudge：右薬指 0.5"]
+
+  Cuts --> C3["お供探し<br>JudgeExecutor"]
+  C3 --> K3["KeepJudge<br>3秒"] --> A3[AndJudge]
+  A3 --> I31["InputJudge：左人差し指 0.3"]
+  A3 --> I32["InputJudge：左中指 0.075"]
+  A3 --> I33["InputJudge：左薬指 0.5"]
+  A3 --> I34["InputJudge：右人差し指 1"]
+
+  Cuts --> C4["鬼との決戦<br>JudgeExecutor"]
+  C4 --> K4["KeepJudge<br>3秒"] --> A4[AndJudge]
+  A4 --> I41["InputJudge：左人差し指 0.2"]
+  A4 --> I42["InputJudge：左薬指 0.9"]
+  A4 --> I43["InputJudge：右人差し指 0"]
+  A4 --> I44["InputJudge：右薬指 0.7"]
+
+  Cuts --> C5["勝利の帰還<br>FreedomExecutor"]
+```
+# 全体の制御
+まず、ゲーム全体の流れがこんな感じ。
+
+```mermaid
+flowchart TB
+  subgraph Main["ゲーム全体"]
+    direction LR
+    Start([起動]) --> A[[チュートリアル]]
+    A --> B[[カット]]
+    B --> C[[エンディング]]
+    C --> End([おしまい])
+  end
+  Main -.-> In & Cuts & Out
+
+  subgraph In["チュートリアル"]
+    direction TB
+    I0([開始]) --> I1[両手を定位置に置く] --> I2[指ぬきがはまり、<br>糸が伸びる]
+    I2 --> I3[カチンコに触る]
+    I3 --> I4[お題を出す]
+    I4 --> I5[ポーズを3秒キープ]
+    I5 --> I6{次の<br>お題は？}
+    I6 -->|ある| I4
+    I6 -->|ない| I7([カットへ])
+  end
+  subgraph Cuts["カット"]
+    direction TB
+    C0([開始]) --> C1[[カットを演じる]]
+    C1 --> C2{次の<br>カットは？}
+    C2 -->|ある| C1
+    C2 -->|ない| C3([エンディングへ])
+  end
+  subgraph Out["エンディング"]
+    direction TB
+    O0([開始]) --> O1[全カットの<br>ハイライトを流す] --> O2[ステージの映像に<br>「終」を重ねる]
+    O2 --> O3([おしまい])
+  end
+
+  classDef frame fill:none,stroke:#999
+  class Main,In,Cuts,Out frame
 ```
 
 これを動かしているクラスたちがこう。
@@ -670,14 +936,31 @@ classDiagram
   class InFlow { +Run() UniTask }
   class CutsFlow { +Run() UniTask }
   class OutFlow { +Run() UniTask }
-  class CutExecutorBase {
+  class StartHandsFlow { +Run() UniTask }
+  class CutExecutor {
     <<abstract>>
     +Exec() UniTask~bool~
   }
+  class IJudge {
+    <<interface>>
+    +Success bool
+  }
+  class HighlightRecorder {
+    +Save()
+    +GetRecorded()
+  }
+  class EndingController { +Show() }
+
   GameFlow --> InFlow : チュートリアル
   GameFlow --> CutsFlow : カット
   GameFlow --> OutFlow : エンディング
-  CutsFlow --> "5" CutExecutorBase : 順番に実行
+  InFlow --> StartHandsFlow : 糸をつなぐ
+  InFlow --> IJudge : お題の判定
+  CutsFlow --> "5" CutExecutor : 順番に実行
+  CutExecutor --> IJudge : お題の判定
+  CutExecutor --> HighlightRecorder : 残す
+  OutFlow --> HighlightRecorder : 取り出す
+  OutFlow --> EndingController : 流す
 ```
 
 コードはこう。マジでこのまま。
@@ -699,17 +982,6 @@ private async UniTaskVoid Loop(CancellationToken token)
     _audio.PlayEndSound();
     await _out.Run(linkedCts.Token);
 }
-
-// CutsFlow.cs
-public async UniTask Run(CancellationToken token)
-{
-    using var linkedCts =　// 略
-    _audio.PlayPlayingBgm();
-    foreach (var e in _executors)
-    {
-        await ExecCut(e, linkedCts.Token);
-    }
-}
 ```
 UniTaskってすごいすぎる。シンプルですね～。
 
@@ -719,27 +991,29 @@ UniTaskってすごいすぎる。シンプルですね～。
 
 ## InFlow
 ```mermaid
-flowchart TD
-  Start([開始]) --> Connect[[手と人形を糸でつなぐ<br>（右の図へ）]]
+flowchart LR
+  Start([開始]) --> Connect[[手と人形を<br>糸でつなぐ]]
   Connect --> Move[人形が動く]
-  Move --> Clapper[カチンコに触る]
+  Move --> Clapper[カチンコに<br>触る]
   Clapper --> Hello[あいさつ]
-  Hello --> Pose[お題のポーズを3秒キープ]
-  Pose --> More{次のお題は？}
+  Hello --> Pose[お題のポーズを<br>3秒キープ]
+  Pose --> More{次の<br>お題は？}
   More -->|ある| Pose
   More -->|ない| Cuts([カットへ])
+```
 
-  Sub([手と人形を糸でつなぐ]) --> Hands[両手を定位置に置く]
+「手と人形を糸でつなぐ」の中身はこう。
+
+```mermaid
+flowchart LR
+  Start([開始]) --> Hands[両手を<br>定位置に置く]
   Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
   Thread --> Keep{1.5秒<br>置いたまま？}
   Keep -->|離れた| Hands
   Keep -->|そのまま| Done([つながった])
-
-  classDef link fill:#5932FF,stroke:#5932FF,color:#fff
-  class Connect,Sub link
 ```
 
-ここら辺にとにかく詰め込む構成としているので、なんというかすごくやかましい。
+ここら辺に制御というか仕様というかが詰まっているので、なんというかすごくやかましい。
 
 ```cs
 public async UniTask Run(CancellationToken token)
@@ -774,26 +1048,6 @@ public async UniTask Run(CancellationToken token)
 
 ただそこにInputの最適化やゲームループとデバックループのランタイムみたいな話が生えてきて、そこの関係性をどう取り仕切るかがまだうまくできてない感じだなぁ。そもそも想定を切り切れていない/把握しきれない。
 
-## CutsFlow
-```mermaid
-flowchart TD
-  Start([開始]) --> Cut[[カットを演じる<br>（右の図へ）]]
-  Cut --> More{次のカットは？}
-  More -->|ある| Cut
-  More -->|ない| Ending([エンディングへ])
-
-  Sub([カットを演じる]) --> Show[お題と舞台を出す]
-  Show --> Pose[ポーズをとる<br>（制限時間あり）]
-  Pose --> Save[ハイライトを残す]
-  Save --> Judge{お題クリア？}
-  Judge -->|できた| Success[成功！]
-  Judge -->|できなかった| Failed[失敗...]
-  Success --> Done([次へ])
-  Failed --> Done
-
-  classDef link fill:#5932FF,stroke:#5932FF,color:#fff
-  class Cut,Sub link
-```
 
 ## OutFlow
 ```mermaid
@@ -970,15 +1224,143 @@ public class HandTrackingData
 }
 ```
 
-# 表示制御
 
 # 開発用機能
+# 運用ツール
+## Adb Mirraring
 
-# Tools
-## Build.ps1
+## WebSocket
+実は本アプリ、アプリ内でサーバーを立ててそこからWebSocket配信をしています。
+
+```cs
+public void Start()
+{
+    // ポート8080の /ws で待つ。つながったら Serve が呼ばれる
+    _listener = new WebSocketListener(_settings.StageStreamPort, "/ws", Serve);
+    _listener.Start();
+}
+```
+
+シーケンス図にしてみるとこんな感じで、ブラウザ側は静的HTML/JSですね。Unityアプリのインパクトはありますが、非常にお手本みたいなWebSocket通信かなと思います。
+
+```mermaid
+%%{init: {'sequence': {'mirrorActors': false}}}%%
+sequenceDiagram
+    box rgba(110,130,255,0.10) Unityアプリ
+        participant Lis as WebSocketListener
+        participant Srv as StageStreamServer
+        participant Ses as StageStreamSession
+    end
+    box rgba(255,160,50,0.18) ブラウザ
+        participant Page as stage.html
+    end
+
+    Note over Lis,Page: 起動
+    Srv->>Lis: Start()
+    Lis->>Lis: TcpListener.Start()
+    Note over Lis: 127.0.0.1:8080 で待ち受け
+
+    Note over Lis,Page: 接続
+    Page->>Lis: TCP接続
+    Page->>+Lis: GET /ws（Upgrade: websocket）
+    Lis->>Lis: WebSocketHandshake.TryAccept()
+    Lis-->>Page: 101 Switching Protocols
+    Lis->>+Srv: Serve(ws)
+    Srv->>+Ses: Run()
+
+    Note over Lis,Page: 通信
+    par 映像の送信
+        Ses-)Page: JPEG（バイナリ）
+    and 操作の受信
+        Page-)Ses: 操作名（テキスト）
+        Ses-)Srv: OnCommand(操作名)
+    end
+
+    Note over Lis,Page: 切断
+    Page-)Ses: Close
+    Ses-->>-Srv: 終了
+    Srv-->>-Lis: 終了
+    Lis-)-Page: Close
+```
+
+でWebSocketにjpegを次のような流れで投げるわけです。
+
+```mermaid
+%%{init: {'sequence': {'mirrorActors': false}}}%%
+sequenceDiagram
+    box rgba(110,130,255,0.10) Unityアプリ
+        participant Cam as Stage<br/>Camera
+        participant Srv as StageStream<br/>Server
+        participant Enc as RenderTexture<br/>JpgEncoder
+        participant Feed as FrameFeed
+        participant Ses as StageStream<br/>Session
+    end
+    box rgba(255,160,50,0.18) ブラウザ
+        participant Page as stage.html
+    end
+
+    par フレームの生成
+        loop 1/15秒ごと（接続がある場合）
+            Srv->>+Cam: RenderCount
+            Cam-->>-Srv: 描画回数
+            opt 前回の送信後に描画あり
+                Srv-)+Enc: EncodeAsync(Texture)
+                Note over Enc: GPUから非同期で読み出し<br/>別スレッドでJPEGに圧縮
+                Enc-->>-Srv: JPEG
+                Srv->>Feed: Publish(JPEG)
+                Note over Feed: 最新フレームを更新
+            end
+        end
+    and フレームの送信（接続ごと）
+        loop 接続中
+            Ses->>+Feed: WaitNewer(送信済み番号)
+            Feed-->>-Ses: 最新フレーム
+            Ses-)Page: JPEG（64KBごとに分割）
+        end
+    end
+```
+```mermaid
+flowchart TD
+    subgraph app[Unityアプリ]
+        direction TD
+        rt["RenderTexture<br/>GPU上の画像"]
+        raw["生の画素データ<br/>約4.2MB"]
+        jpg["JPEG<br/>約220KB"]
+        rt -->|"AsyncGPUReadback<br/>で読み出し"| raw
+        raw -->|"別スレッドで<br/>圧縮"| jpg
+    end
+    subgraph web[ブラウザ]
+        direction TD
+        blob["JPEG<br/>約220KB"]
+        cv["canvas<br/>画面に表示"]
+        blob -->|"画像に戻して<br/>描画"| cv
+    end
+    jpg ==>|"WebSocket<br/>64KBごとに分割"| blob
+    style app fill:#6e82ff1a,stroke:#9370db
+    style web fill:#ffa0322e,stroke:#9370db
+```
+### StageCamera
+本ゲームには、実際に演じている番組の映像として三人称視点のカメラがあります。
+この映像はゲーム中のプレイヤー正面の返しのモニターで見える他、外から見ている人にも見えるようになっています。
+![ゲームの中ではプレイヤー正面のモニターに、ゲームの外では見ている人の画面に、同じステージの映像が映る](/images/puppet-stage-overview.png)
+
+カメラ自体はLayerとかRenderTextureを設定してあるシンプルなものです。
+![ステージカメラのInspector。ProjectionはOrthographic、Culling MaskはDefaultとOnlyStageCamera、Output TextureはStageCameraTexture](/images/puppet-stage-camera-inspector.png =430x)
+
+### Spout
+実はまだPCVRだったころ、Spoutと言うWindows上でリアルタイムなテクスチャのやりとりをしてくれるやつを使っていました。
+https://github.com/leadedge/Spout2
+https://github.com/keijiro/KlakSpout
+上のSpout2が本体で、そのUnity版がKlakSpout。Unity内でSpoutSenderコンポーネントでいい感じに出力してあげて、Spout2のreleaseにあるspout-recieber.exeで見る。と言う形式ですね。
+
+詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結で普通に軽いし、UI/ドメイン知識的につまづく部分はちょっとあったけど、機能として必要十分で快適でした。
+
+
+## Tools
+### Build.ps1
 batchモードでビルドするスクリプト。めっちゃ手動だが、CDが可能になった。
 
-## Bundle
+### Bundle
 展示用のい感じに
 
 
@@ -993,7 +1375,6 @@ batchモードでビルドするスクリプト。めっちゃ手動だが、CD�
 ![わきにできたこぶとへこみ](/images/puppet-model-tankobu.png)
 
 # 最適化
-# 運用ツール
 
 
 
