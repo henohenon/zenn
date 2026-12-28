@@ -327,7 +327,326 @@ https://github.com/keijiro/KlakSpout
 
 spout-recieverの操作感とかが若干特殊なのと、詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結でそんな重くなさそうだし、手軽に試せたので割とおすすめできるかもしれん。
 
-## 
+## WebSocket
+次に現在の手法で、アプリ内でサーバーを立ててそこからWebSocket配信をしています。
+
+```cs
+public void Start()
+{
+    // ポート8080の /ws で待つ。つながったら Serve が呼ばれる
+    _listener = new WebSocketListener(_settings.StageStreamPort, "/ws", Serve);
+    _listener.Start();
+}
+```
+
+シーケンス図にしてみるとこんな感じで、ブラウザ側は静的HTML/JSですね。Unityアプリのインパクトはありますが、非常にお手本みたいなWebSocket通信かなと思います。
+
+```mermaid
+%%{init: {'sequence': {'mirrorActors': false}}}%%
+sequenceDiagram
+    box rgba(110,130,255,0.10) Unityアプリ
+        participant Lis as WebSocketListener
+        participant Srv as StageStreamServer
+        participant Ses as StageStreamSession
+    end
+    box rgba(255,160,50,0.18) ブラウザ
+        participant Page as stage.html
+    end
+
+    Note over Lis,Page: 起動
+    Srv->>Lis: Start()
+    Lis->>Lis: TcpListener.Start()
+    Note over Lis: 127.0.0.1:8080 で待ち受け
+
+    Note over Lis,Page: 接続
+    Page->>Lis: TCP接続
+    Page->>+Lis: GET /ws（Upgrade: websocket）
+    Lis->>Lis: WebSocketHandshake.TryAccept()
+    Lis-->>Page: 101 Switching Protocols
+    Lis->>+Srv: Serve(ws)
+    Srv->>+Ses: Run()
+
+    Note over Lis,Page: 通信
+    par 映像の送信
+        Ses-)Page: JPEG（バイナリ）
+    and 操作の受信
+        Page-)Ses: 操作名（テキスト）
+        Ses-)Srv: OnCommand(操作名)
+    end
+
+    Note over Lis,Page: 切断
+    Page-)Ses: Close
+    Ses-->>-Srv: 終了
+    Srv-->>-Lis: 終了
+    Lis-)-Page: Close
+```
+
+でWebSocketにjpegを次のような流れで投げるわけです。
+
+```mermaid
+%%{init: {'sequence': {'mirrorActors': false}}}%%
+sequenceDiagram
+    box rgba(110,130,255,0.10) Unityアプリ
+        participant Cam as Stage<br/>Camera
+        participant Srv as StageStream<br/>Server
+        participant Enc as RenderTexture<br/>JpgEncoder
+        participant Feed as FrameFeed
+        participant Ses as StageStream<br/>Session
+    end
+    box rgba(255,160,50,0.18) ブラウザ
+        participant Page as stage.html
+    end
+
+    par フレームの生成
+        loop 1/15秒ごと（接続がある場合）
+            Srv->>+Cam: RenderCount
+            Cam-->>-Srv: 描画回数
+            opt 前回の送信後に描画あり
+                Srv-)+Enc: EncodeAsync(Texture)
+                Note over Enc: GPUから非同期で読み出し<br/>別スレッドでJPEGに圧縮
+                Enc-->>-Srv: JPEG
+                Srv->>Feed: Publish(JPEG)
+                Note over Feed: 最新フレームを更新
+            end
+        end
+    and フレームの送信（接続ごと）
+        loop 接続中
+            Ses->>+Feed: WaitNewer(送信済み番号)
+            Feed-->>-Ses: 最新フレーム
+            Ses-)Page: JPEG（64KBごとに分割）
+        end
+    end
+```
+```mermaid
+flowchart TD
+    subgraph app[Unityアプリ]
+        direction TD
+        rt["RenderTexture<br/>GPU上の画像"]
+        raw["生の画素データ<br/>約4.2MB"]
+        jpg["JPEG<br/>約220KB"]
+        rt -->|"AsyncGPUReadback<br/>で読み出し"| raw
+        raw -->|"別スレッドで<br/>圧縮"| jpg
+    end
+    subgraph web[ブラウザ]
+        direction TD
+        blob["JPEG<br/>約220KB"]
+        cv["canvas<br/>画面に表示"]
+        blob -->|"画像に戻して<br/>描画"| cv
+    end
+    jpg ==>|"WebSocket<br/>64KBごとに分割"| blob
+    style app fill:#6e82ff1a,stroke:#9370db
+    style web fill:#ffa0322e,stroke:#9370db
+```
+
+# カット制御
+# 人形の制御
+本ゲームではカットに応じて、様々な姿の人形が登場し、またそれぞれ可動可能範囲や軸が違ったりします。
+![カットごとの人形の比較。桃から誕生は両腕が上下、お供探しは左腕が前後、鬼との決戦は右腕が前後に動く。固定の関節は灰色の四角](/images/puppet-preset-compare.png)
+
+これをどうやって管理してるのかというと、
+
+ヒエラルキー構造がこうなっており、それぞれ
+
+なおPresetsはステージ上のオブジェクトにも同様にあてがわれています。
+
+# その他UI・演出
+## カンペUI
+めくれて指示が出るUI！XRのUI感があって非常に好き。
+![カンペがめくれて、ナレーション、お題、成功と切り替わる](/images/puppet-cuecard-flip.gif)
+
+大きく状態は4つ。
+![カンペの4つの状態。ナレーション、お題、成功、失敗](/images/puppet-cuecard-states.png)
+
+クラス構成としてはこんな感じで、自称MVPです。(厳密にそうかは自信がない)
+```mermaid
+classDiagram
+  direction TB
+  class Flow["InFlow / CutExecutor / OutFlow"]
+  class CueCardPresenter {
+    +Narration(text)
+    +Challenge(texts, duration)
+    +Success()
+    +Failed()
+    +Empty()
+    -Apply(model)
+  }
+  class CueCardModel {
+    +state : CueCardState
+    +lang : LanguageType
+    +narration : LangText
+    +challenge : ChallengeTexts
+    +ChangeState(state) CueCardModel
+  }
+  class CueCardView {
+    +TurnOver()
+    +HideAll()
+    +ShowNarration()
+    +ShowTitle()
+    +ShowSuccess()
+    +ShowFailed()
+  }
+  class CueCardState {
+    <<enumeration>>
+    None
+    Narration
+    Challenge
+    Success
+    Failed
+  }
+  Flow --> CueCardPresenter : 指示を出す
+  CueCardPresenter --> CueCardModel : 状態を変える
+  CueCardPresenter --> CueCardView : めくって表示する
+  CueCardModel --> CueCardState
+```
+ViewがUnityレイヤーのラップとしてUIインターフェースとしての提供。
+```cs
+
+public class CueCardView : MonoBehaviour
+{
+    [SerializeField] private TMP_Text narration;
+    [SerializeField] private TMP_Text title;
+    [SerializeField] private TMP_Text subTitle;
+    [SerializeField] private Slider timer;
+    [SerializeField] private GameObject success;
+    [SerializeField] private GameObject failed;
+
+    private MotionHandle _timerHandle;
+
+    public void SetNarration(string value)
+    {
+        narration.text = value;
+    }
+
+    public void SetTitle(string value)
+    {
+        title.text = value;
+    }
+    
+    // ...
+
+    public void RunTimer(float duration)
+    {
+        _timerHandle.TryCancel();
+        _timerHandle = LMotion.Create(1f, 0f, duration).Bind(timer, (x, slider) => slider.value = x);
+    }
+
+    public void HideAll()
+    {
+        HideTimer();
+        HideTitle();
+        HideSubTitle();
+        HideSuccess();
+        HideFailed();
+        HideNarration();
+    }
+
+    public void ShowTimer()
+    {
+        timer.gameObject.SetActive(true);
+    }
+
+    private void HideTimer()
+    {
+        timer.gameObject.SetActive(false);
+    }
+
+    // ...
+    
+    private void OnDestroy()
+    {
+        _timerHandle.TryCancel();
+    }
+}
+```
+
+CueCardModelはstructで純粋な状態のみを持つ。
+```cs
+public readonly struct CueCardModel
+{
+    public readonly CueCardState state;
+    public readonly LangText narration;
+    public readonly ChallengeTexts challenge;
+    public readonly bool challengeShowTimer;
+    public readonly LanguageType lang;
+
+    public CueCardModel(CueCardState state, LangText narration, ChallengeTexts challenge, bool challengeShowTimer, LanguageType lang)
+    {
+        this.state = state;
+        this.narration = narration;
+        this.challenge = challenge;
+        this.challengeShowTimer = challengeShowTimer;
+        this.lang = lang;
+    }
+
+    public CueCardModel ChangeState(CueCardState value)
+    {
+        return new CueCardModel(value, narration, challenge, challengeShowTimer, lang);
+    }
+    public CueCardModel ChangeNarration(LangText value)
+    {
+        return new CueCardModel(state, value, challenge, challengeShowTimer, lang);
+    }
+
+    // ...
+}
+```
+
+あとの接続はPresenterが全部よしなにする。常に状態に合わせて全ての再表示するような形になってるのが特徴かな。
+
+```cs
+public void Narration(LangText text)
+{
+    Apply(_model.ChangeNarration(text).ChangeState(CueCardState.Narration));
+}
+
+// ...
+
+private void Apply(CueCardModel model)
+{
+    _view.HideAll();
+
+    switch (model.state)
+    {
+        case CueCardState.None:
+            break;
+        case CueCardState.Narration:
+            _view.SetNarration(model.narration.Get(model.lang));
+            _view.ShowNarration();
+            break;
+        case CueCardState.Challenge:
+            _view.SetTitle(model.challenge.title.Get(model.lang));
+            _view.SetSubTitle(model.challenge.subTitle.Get(model.lang));
+            _view.ShowTitle();
+            _view.ShowSubTitle();
+            if (model.challengeShowTimer) _view.ShowTimer();
+            break;
+        case CueCardState.Success:
+            _view.ShowSuccess();
+            break;
+        case CueCardState.Failed:
+            _view.ShowFailed();
+            break;
+        default:
+            throw new ArgumentOutOfRangeException();
+    }
+}
+```
+ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかった。
+
+
+## 指ぬき
+ゲームのコア、ポーズに対するインタラクションなのでそこそこ作りこんでいたり
+![指ぬきの4つの状態。使わない、曲げて、伸ばして、成功](/images/puppet-thimble-states.png)
+
+![値が0から1に近づくと、指ぬきの色が赤から緑に変わる](/images/puppet-thimble-gradient.gif)
+
+頑張ってるが、逆に指を見るゲームになってしまうとかがあったりして、悩ましい。
+
+
+## 糸
+![糸の3つの状態。接続中、使う、使わない](/images/puppet-wire-states.png)
+
+![指先から糸が伸びて、人形につながる](/images/puppet-wire-connect.gif)
 
 
 
@@ -396,7 +715,7 @@ UniTaskってすごいすぎる。シンプルですね～。
 
 ---
 
-`_audio.PlayPlayingBgm();`が謎に二か所もある...音系の制御、悩んだけどうまくまとまってないんだよな。
+`_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。
 
 ## InFlow
 ```mermaid
@@ -420,7 +739,7 @@ flowchart TD
   class Connect,Sub link
 ```
 
-ここら辺からはなんというか、すごくやかましい。具体的な処理は適宜クラスに閉じ込めてあるけど、具体的な実行は全部ここら辺で全部えいや！！！ってしている。
+ここら辺にとにかく詰め込む構成としているので、なんというかすごくやかましい。
 
 ```cs
 public async UniTask Run(CancellationToken token)
@@ -448,6 +767,12 @@ public async UniTask Run(CancellationToken token)
     //　...
 }
 ```
+
+ここんとこを奇麗にしようと思ったらそれこそmrubyとかluaのスクリプト言語記述にするとか、がっつり仕様策定してプロパティで観れるけど、出来るのはコレっ！って指定する感じなんかなぁ。ソフトウェアのあるべき姿で別にそこまで悪くもないけど、バグらせやすい箇所だしエンジニア依存が激しく、そこは難しいな～と思う。
+
+自分は極力参照や役割を下へ下へと切ってゆき、最上位から1, 2段落ちたあたりのスクリプトで柔軟かつ完全に制御を取り仕切る。という考え方がどうやら根底にあるらしい。
+
+ただそこにInputの最適化やゲームループとデバックループのランタイムみたいな話が生えてきて、そこの関係性をどう取り仕切るかがまだうまくできてない感じだなぁ。そもそも想定を切り切れていない/把握しきれない。
 
 ## CutsFlow
 ```mermaid
@@ -649,11 +974,24 @@ public class HandTrackingData
 
 # 開発用機能
 
-# その他
+# Tools
+## Build.ps1
+batchモードでビルドするスクリプト。めっちゃ手動だが、CDが可能になった。
 
-## 指ぬき
-## 糸
+## Bundle
+展示用のい感じに
+
+
 # モデル
+
+![素体から完成までの移り変わり](/images/puppet-model-history.png)
+
+![手袋の移り変わりと、それぞれへの感想](/images/puppet-model-glove.png)
+
+![Tシャツの移り変わり](/images/puppet-model-shirt.png)
+
+![わきにできたこぶとへこみ](/images/puppet-model-tankobu.png)
+
 # 最適化
 # 運用ツール
 
