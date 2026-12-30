@@ -48,9 +48,8 @@ JointというものでRigidbody同士をくっつけて人の形を保つわけ
 
 ![坂を転がした人形。左がJointなし、右がJointあり](/images/puppet-slope.gif)
 
-なお、Joint自体はバネや振り子、シーソーのような複数の物理を組み合わせて使うようなものに利用されたりします。(Jointではなく独自ロジックで実装したほうが簡単なことも多いですが)
-また、Jointには複数種類あり、回転軸や角度制限のあるCharacterJointによって繋がれている形になります。
-https://docs.unity3d.com/6000.1/Documentation/Manual/Joints.html
+Jointにはいくつか種類ありますが、今回は回転軸や角度制限のあるCharacterJointによって繋がれている形になります。
+https://docs.unity3d.com/6000.1/Documentation/Manual/class-CharacterJoint.html
 
 これによって人間の可動範囲でパーツごとに物理的動作をするぐにゃぐにゃ人形ができます。
 
@@ -136,15 +135,16 @@ Rigidbody, CharacterJoint(by Unity)>(を自動で作成する)Ragdoll helper, (�
 もうちょっとでかく作るなら実際自作物理も大いにアリだと思います。
 
 ### TetherController
-さて、これで関節毎の動きはできました。次なる問題は全体の姿勢をどのように担保するかです。今のままではポーズは取れても床の上でもがくことしかできません。まぁ当然ですね。
+さて、これで関節毎の動きはできました。次なる問題は全体の姿勢をどのように担保するかです。今のままでは関節しか動かせないので床の上でもがくことしかできません。
 
 ![床の上でもがく人形](/images/puppet-flail.gif)
 
-このような挙動の場合、頭か腰から強く吊るすような力を加える方法が一般的です。今回も例に漏れず腰から吊るすようにして対応しています。
-
+[QWOP](https://foddy.net/legacy/Athletics.html)のように物理シミュレーションの側面が強い場合ならこれでもよいのですが、ゲームとして操作性は保ちたい場合。
+次のように頭か腰から強く吊るすような力を加える方法が一般的です。
 ![頭から吊るす場合と、腰から吊るす場合](/images/puppet-hang.png)
+今回も例に漏れず腰から吊るすようにして対応しています。
 
-Human Fall Flatのようなタイプのゲームの場合、今接地しているか、コケていないかなどを考慮して正解の吊るす位置を割り出してそこに対する制御みたいなことをする必要があります。大変ですね。
+ただこれも単純ではなく、Human Fall Flatを例に考えると、今接地しているか、コケていないかなどを考慮して正解の腰位置を割り出してそこに対して吊るす。みたいなことを考えてあげる必要があります。大変ですね。
 
 ![段差、ジャンプ、転倒。どこに吊るせばいいか分からない](/images/puppet-ground-simple.png)
 
@@ -160,7 +160,7 @@ Human Fall Flatのようなタイプのゲームの場合、今接地してい�
 
 ![両手の左右の距離だけで下げる量を決めた場合。横に広げると上がるが、縦にずらすと人形が落ちてしまう](/images/puppet-hands-dist.png)
 
-まぁこの辺でもいいんだけどねぇ。こうなってほしいわけだ。
+細かいですが、こうなってほしいわけです。
 
 ![最終的なロジック。両手を広げるほど、人形が両手の間に引き寄せられる](/images/puppet-hands-final.png)
 
@@ -248,20 +248,110 @@ finger[4, 2] = bones[(int)OVRSkeleton.BoneId.XRHand_LittleDistal].Transform;
 ## HandsInputProcessor
 そうやってとったTransform群を、こんな感じで毎フレーム加工して渡していくわけです。
 ```cs
-for (var f = 0; f < FingerCount; f++)
+private IHandController _controller;
+
+public void Tick(){
+    for (var f = 0; f < FingerCount; f++)
+    {
+        var value = FingerNormalizeAngle(data, (Finger)f); // float
+        _controller.Input(new HandInput(types[f], value));
+    }
+}
+```
+## IHandController
+入力はこのInterfaceを介して渡します。
+
+```cs
+public interface IHandController
 {
-    var value = FingerNormalizeAngle(data, (Finger)f); // float
-    _controller.Input(new HandInput(types[f], value));
+    void Input(HandInput input);
 }
 ```
 
-(`_controller`については制御でしゃべります。)
+HandsInputProcessorに次の関数があり、これでとっかえひっかえも可能というわけですね。
+```cs
+public void ResetController(IHandController controller)
+{
+    _controller = controller;
+}
+```
 
-### FingerNormalizeAngle
-加工の中身は単なる曲げではなく色んな曲げ方に対応できるように、ちょっとややっこしい書き方になってます。
+で登録した子から同じInterfaceを介して末端まで伝達していくと。
+
+```mermaid
+classDiagram
+  class HandsInputProcessor { +Tick() }
+  class GameFlow { +Input(HandInput) }
+  class InFlow { +Input(HandInput) }
+  class CutsFlow { +Input(HandInput) }
+  class CutExecutor {
+    +Input(HandInput)
+  }
+  class Judge {
+    +Input(HandInput)
+  }
+  class PuppetController { +Input(HandInput) }
+  class ServoController { +Input(HandInput) }
+
+  HandsInputProcessor --> GameFlow : 毎フレーム、全部の指
+  GameFlow --> InFlow : チュートリアル制御
+  GameFlow --> CutsFlow : カット制御
+  GameFlow --> PuppetController : 人形
+  InFlow --> Judge : 判定
+  CutsFlow --> CutExecutor : 各カット
+  CutExecutor --> Judge : 判定
+  CutExecutor --> PuppetController : 人形
+  PuppetController --> ServoController : 各関節の動き
+```
+
+### Why not MessagePipe?
+別にMessagePipeでなくてもよいんですが、何らかのGlobalなMessageBrocker、或いは末端にHandsInputProcesserをDIしてそこから購買する形。にすれば、このバケツリレーを回避することができます。
+
+```mermaid
+classDiagram
+  class HandsInputProcessor { +Tick() }
+  class MessageBroker {
+    +Publish(HandInput)
+    +Subscribe()
+  }
+  class Judge { -OnInput(HandInput) }
+  class ServoController { -OnInput(HandInput) }
+
+  HandsInputProcessor --> MessageBroker : 毎フレーム、全部の指
+  MessageBroker <-- Judge : お題の間だけ購読
+  MessageBroker <-- ServoController : ずっと購読
+```
+
+バケツリレーとしたのは
+- Globalなアクセスを許すと制御の流れが曖昧になり、安定性が減ること
+- 機能として必要十分で、一回貫通させたら安定して動いてくれることが見込めたこと
+
+からで、純粋なC#なのは、
+- struct+関数=実行時最速
+- 必要十分に足りている
+- 購買管理がそこまで頻繁でなく、生かしきれない
+
+だと考えたからですね。
+
+#### Q. どうだった？
+A. 失敗だったと思います！！！
+
+想定よりも入力の対象と、バケツリレーの経路となるマネージャー群の変更が多く、そこの依存解決がほんとにめんどくさかった！！！！マジ陰鬱としながら毎回書き直ししてた。あとは結局フィルタリングとか購買管理とか自前実装してしまっていた側面もあって。
+購買管理は確かに頻繁ではないが動的ではあるし、多少過剰は認識しつつ、柔軟性と扱いやすさをから、MessagePipe採用あたりが幸せだったのかな～と思います。
+
+この規模/速度感なら多少の安定性を売る方が安い。多分。。
+
+---
+
+採用理由、甘かったというか実装してるときに楽しくなっちゃったのもあるのよね。
+まぁ楽しくない実装って辛いからね...しょうがないよ...という気持ちもありつつ、大体の負債はこのエゴが招いているので何とも言えない。
+
+## FingerNormalizeAngle
+加工の中身は単なる曲げではなく色んな曲げ方に対応できるように、ちょっとややっこしい入力の加工をしていたりします。
 
 ![付け根だけ、先の2関節だけ、全部。どの曲げ方でも値は1になる](/images/puppet-bend.gif)
 
+:::details コード。長いので折りたたみ
 ```cs
 private static float FingerNormalizeAngle(HandTrackingData hand, Finger finger)
 {
@@ -304,40 +394,379 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
     return Mathf.Clamp01((angle - min) / (max - min));
 }
 ```
+:::
 
 ガチゲームならもっとガチガチにしてもいいですが、ハッピーな展示にしたいので、誰でもある程度遊べるように、操作したいとおりに操作できるように、色々試行錯誤しています。
 
 これが正解！とはまだ言い切れない。
 
-# 人形の制御
-## オブジェクトの切り替え
+# その他演出
+## Stage
+
+## Puppet
 本ゲームではカットに応じて、様々な姿の人形が登場し、またそれぞれ可動可能範囲や軸が違ったりします。
 ![カットごとの人形の比較。桃から誕生は両腕が上下、お供探しは左腕が前後、鬼との決戦は右腕が前後に動く。固定の関節は灰色の四角](/images/puppet-preset-compare.png)
 
-これをどうやって管理してるのかというと、
+これらをどうにか管理するのか。
+
+![右足のヒエラルキー。関節ごとにActiveとDeactiveがあり、その下にサーボが並ぶ。使うものだけオンになっている](/images/puppet-hierarchy-leg.png =400x)
+
+まぁこんな感じの原始的なオブジェクトに紐づく制御なわけですね。
+具体的には、2段階に分けた管理をしています
+
+### ControllableJoint
+まずアクティブ非アクティブのオブジェクト切り替えがあって、
+
+```cs
+[Serializable]
+public struct ControllableJoint
+{
+    [SerializeField] private GameObject active;
+    [SerializeField] private GameObject deActive;
+
+    [Button]
+    public void SetActive(bool value)
+    {
+        active.SetActive(value);
+        deActive.SetActive(!value);
+    }
+}
+```
+
+それを運用で、各関節ごとに1つずつ設定していきます。
+![HandJointsのインスペクター。指ごとに、動かす関節のActiveとDeactiveが入っている](/images/puppet-handjoints-inspector.png =400x)
+
+### Presets
+次はPresetsです。これはカットの種類に応じてアクティブなオブジェクトを制御します。
+
+![Presetsのインスペクター。桃から誕生と鬼との決戦の2つ。オンにするサーボと、おしゃぶりや刀などの小物が違う](/images/puppet-presets-inspector.png)
+
+:::details コード
+```cs
+[Serializable]
+public class PresetsController<T> where T: Enum
+{
+    [SerializeField]
+    private SerializedDictionary<T, GameObject[]> values;
+    public IReadOnlyDictionary<T, GameObject[]> Values => values;
+
+    public void Clear()
+    {
+        foreach (var os in values.Values)
+        {
+            foreach (var o in os)
+            {
+                o.SetActive(false);
+            }
+        }
+    }
+
+    public void Add(T type)
+    {
+        if(!HasType(type)) return;
+        foreach (var o in values[type])
+        {
+            o.SetActive(true);
+        }
+    }
+
+    public void Remove(T type)
+    {
+        if(!HasType(type)) return;
+        foreach (var o in values[type])
+        {
+            o.SetActive(false);
+        }
+    }
+
+    private bool HasType(T type) { /* 略 */　}
+
+    public void Reset(T[] types)
+    {
+        Clear();
+        
+        if (types == null || types.Length == 0) return;
+
+        var typeSet = new HashSet<T>(types);
+        foreach (var (t, os) in values)
+        {
+            if (!typeSet.Contains(t)) continue;
+            foreach (var o in os)
+            {
+                o.SetActive(true);
+            }
+        }
+    }
+
+    public void Reset(T type)
+    {
+        Reset(new[] { type });
+    }
+}
+```
+:::
+
+### Hierarchy運用
+
+なんか結果としてはPresetsだけで十分だった感がすごいんですが、
+
+![人形全体のヒエラルキー。関節ごとにActiveとDeactiveがあり、その下にサーボがずらっと並ぶ。使うものだけオンになっている](/images/puppet-hierarchy.png)
+
+:::details 全部のヒエラルキー（246個）
+```
+Puppet
+├── CageMesh
+├── root
+│   └── hips
+│       ├── ◆HipsYawTorqueServo◆
+│       ├── ●HipsTetherController●
+│       ├── spine
+│       │   └── chest
+│       │       ├── ✅ChestActive
+│       │       │   └── ●ChestServoDynamic●
+│       │       ├── 💤ChestDeactive
+│       │       │   └── ◆ChestServoStatic◆
+│       │       ├── 📌ChestTip
+│       │       ├── 💍ChestAcce
+│       │       │   └── Hata
+│       │       └── upperchest
+│       │           ├── bust001.L
+│       │           │   └── bust002.L
+│       │           ├── bust001.R
+│       │           │   └── bust002.R
+│       │           ├── neck
+│       │           │   └── head
+│       │           │       ├── ✅HeadActive
+│       │           │       │   └── ●HeadServoDynamic●
+│       │           │       ├── 💤HeadDeactive
+│       │           │       │   └── ◆HeadServoStatic◆
+│       │           │       ├── 📌HeadTip
+│       │           │       ├── 💍HeadAcce
+│       │           │       │   ├── Hachimaki
+│       │           │       │   ├── Mage
+│       │           │       │   └── Oshaburi
+│       │           │       ├── eye.L
+│       │           │       └── eye.R
+│       │           ├── shoulder.L
+│       │           │   └── upper_arm.L
+│       │           │       ├── thpIndexL
+│       │           │       │   ├── tip
+│       │           │       │   ├── arrows
+│       │           │       │   │   ├── inArrow
+│       │           │       │   │   └── outArrow
+│       │           │       │   ├── audio
+│       │           │       │   └── GameObject
+│       │           │       ├── 📌UpperArmTip.L
+│       │           │       ├── thpIndexL
+│       │           │       │   ├── tip
+│       │           │       │   ├── arrows
+│       │           │       │   │   ├── inArrow
+│       │           │       │   │   └── outArrow
+│       │           │       │   ├── audio
+│       │           │       │   └── GameObject
+│       │           │       ├── ✅UpperArmActive.L
+│       │           │       │   ├── ●UpperArmServoFan.L●
+│       │           │       │   └── ●UpperArmServoFight.L●
+│       │           │       ├── 💤UpperArmDeactive.L
+│       │           │       │   ├── ◆UpperArmServoStatic.L◆
+│       │           │       │   └── ◆UpperArmServoStaticOnitaizi.L◆
+│       │           │       └── lower_arm.L
+│       │           │           ├── thpMiddleL
+│       │           │           │   ├── tip
+│       │           │           │   ├── arrows
+│       │           │           │   │   ├── inArrow
+│       │           │           │   │   └── outArrow
+│       │           │           │   ├── audio
+│       │           │           │   └── GameObject
+│       │           │           ├── 📌LowerArmTip.L
+│       │           │           ├── thpMiddleL
+│       │           │           │   ├── tip
+│       │           │           │   ├── arrows
+│       │           │           │   │   ├── inArrow
+│       │           │           │   │   └── outArrow
+│       │           │           │   ├── audio
+│       │           │           │   └── GameObject
+│       │           │           ├── ✅LowerArmActive.L
+│       │           │           │   └── ●LowerArmServoDynamic.L●
+│       │           │           ├── 💤LowerArmDeactive.L
+│       │           │           │   ├── ◆LowerArmServoStatic.L◆
+│       │           │           │   └── ◆LowerArmServoStaticOnitaizi.L◆
+│       │           │           └── hand.L
+│       │           │               ├── ◆HandServoStatic.L◆
+│       │           │               ├── 💍HandAcce.L
+│       │           │               ├── index.proximal.L
+│       │           │               │   └── index.intermediate.L
+│       │           │               │       └── index.distal.L
+│       │           │               ├── little.proximal.L
+│       │           │               │   └── little.intermediate.L
+│       │           │               │       └── little.distal.L
+│       │           │               ├── middle.proximal.L
+│       │           │               │   └── middle.intermediate.L
+│       │           │               │       └── middle.distal.L
+│       │           │               ├── ring.proximal.L
+│       │           │               │   └── ring.intermediate.L
+│       │           │               │       └── ring.distal.L
+│       │           │               └── thumb.proximal.L
+│       │           │                   └── thumb.intermediate.L
+│       │           │                       └── thumb.distal.L
+│       │           ├── shoulder.R
+│       │           │   ├── 📌UpperArmTip.R
+│       │           │   └── upper_arm.R
+│       │           │       ├── thpIndexR
+│       │           │       │   ├── tip
+│       │           │       │   ├── arrows
+│       │           │       │   │   ├── inArrow
+│       │           │       │   │   └── outArrow
+│       │           │       │   ├── audio
+│       │           │       │   └── GameObject
+│       │           │       ├── thpIndexR
+│       │           │       │   ├── tip
+│       │           │       │   ├── arrows
+│       │           │       │   │   ├── inArrow
+│       │           │       │   │   └── outArrow
+│       │           │       │   ├── audio
+│       │           │       │   └── GameObject
+│       │           │       ├── ✅UpperArmActive.R
+│       │           │       │   ├── ●UpperArmServoFan.R●
+│       │           │       │   └── ●UpperArmServoFight.R●
+│       │           │       ├── 💤UpperArmDeactive.R
+│       │           │       │   ├── ◆UpperArmServoStatic.R◆
+│       │           │       │   └── ◆UpperArmServoStaticKibidango.R◆
+│       │           │       └── lower_arm.R
+│       │           │           ├── thpMiddleR
+│       │           │           │   ├── tip
+│       │           │           │   ├── arrows
+│       │           │           │   │   ├── inArrow
+│       │           │           │   │   └── outArrow
+│       │           │           │   ├── audio
+│       │           │           │   └── GameObject
+│       │           │           ├── 📌LowerArmTip.R
+│       │           │           ├── thpMiddleR
+│       │           │           │   ├── tip
+│       │           │           │   ├── arrows
+│       │           │           │   │   ├── inArrow
+│       │           │           │   │   └── outArrow
+│       │           │           │   ├── audio
+│       │           │           │   └── GameObject
+│       │           │           ├── ✅LowerArmActive.R
+│       │           │           │   └── ●LowerArmServoDynamic.R●
+│       │           │           ├── 💤LowerArmDeactive.R
+│       │           │           │   └── ◆LowerArmServoStatic.R◆
+│       │           │           └── hand.R
+│       │           │               ├── ◆HandServoStatic.R◆
+│       │           │               ├── 💍HandAcce
+│       │           │               │   └── Katana
+│       │           │               ├── index.proximal.R
+│       │           │               │   └── index.intermediate.R
+│       │           │               │       └── index.distal.R
+│       │           │               ├── little.proximal.R
+│       │           │               │   └── little.intermediate.R
+│       │           │               │       └── little.distal.R
+│       │           │               ├── middle.proximal.R
+│       │           │               │   └── middle.intermediate.R
+│       │           │               │       └── middle.distal.R
+│       │           │               ├── ring.proximal.R
+│       │           │               │   └── ring.intermediate.R
+│       │           │               │       └── ring.distal.R
+│       │           │               └── thumb.proximal.R
+│       │           │                   └── thumb.intermediate.R
+│       │           │                       └── thumb.distal.R
+│       │           ├── scapula.L
+│       │           └── scapula.R
+│       ├── upper_leg.L
+│       │   ├── thPuppetRingL
+│       │   │   ├── tip
+│       │   │   ├── arrows
+│       │   │   │   ├── inArrow
+│       │   │   │   └── outArrow
+│       │   │   ├── audio
+│       │   │   └── GameObject
+│       │   ├── ✅UpperLegActive.L
+│       │   │   └── ●UpperLegServoDynamic.L●
+│       │   ├── 💤UpperLegDeactive.L
+│       │   │   └── ◆UpperLegServoStatic.L◆
+│       │   ├── 📌UpperLegTip.L
+│       │   └── lower_leg.L
+│       │       ├── thPuppetLittleL
+│       │       │   ├── tip
+│       │       │   ├── arrows
+│       │       │   │   ├── inArrow
+│       │       │   │   └── outArrow
+│       │       │   ├── audio
+│       │       │   └── GameObject
+│       │       ├── thPuppetLittleL
+│       │       │   ├── tip
+│       │       │   ├── arrows
+│       │       │   │   ├── inArrow
+│       │       │   │   └── outArrow
+│       │       │   ├── audio
+│       │       │   └── GameObject
+│       │       ├── ✅LowerLegActive.L
+│       │       │   └── ●LowerLegServoDynamic.L●
+│       │       ├── 💤LowerLegDeactive.L
+│       │       │   ├── ◆LowerLegServoStatic.L◆
+│       │       │   └── ◆LowerLegServoStaticKibidango.L◆
+│       │       ├── 📌LowerLegTip.L
+│       │       └── foot.L
+│       │           ├── toes.L
+│       │           ├── ◆FootServoStatic.L◆
+│       │           └── FootCollider.L
+│       └── upper_leg.R
+│           ├── thimblesRingR]
+│           │   ├── tip
+│           │   ├── arrows
+│           │   │   ├── inArrow
+│           │   │   └── outArrow
+│           │   ├── audio
+│           │   └── GameObject
+│           ├── thimblesRingR]
+│           │   ├── tip
+│           │   ├── arrows
+│           │   │   ├── inArrow
+│           │   │   └── outArrow
+│           │   ├── audio
+│           │   └── GameObject
+│           ├── ✅UpperLegActive.R
+│           │   └── ●UpperLegServoDynamic.R●
+│           ├── 💤UpperLegDeactive.R
+│           │   ├── ◆UpperLegServoStatic.R◆
+│           │   └── ◆UpperLegServoStaticKibidango.R◆
+│           ├── 📌UpperLegTip.R
+│           └── lower_leg.R
+│               ├── thpLittleR
+│               │   ├── tip
+│               │   ├── arrows
+│               │   │   ├── inArrow
+│               │   │   └── outArrow
+│               │   ├── audio
+│               │   └── GameObject
+│               ├── thpLittleR
+│               │   ├── tip
+│               │   ├── arrows
+│               │   │   ├── inArrow
+│               │   │   └── outArrow
+│               │   ├── audio
+│               │   └── GameObject
+│               ├── ✅LowerLegActive.R
+│               │   └── ●LowerLegServoDynamic.R●
+│               ├── 💤LowerLegDeactive.R
+│               │   ├── ◆LowerLegServoStatic.R◆
+│               │   └── ◆LowerLegServoStaticKibidango.R◆
+│               ├── 📌LowerLegTip.R
+│               └── foot.R
+│                   ├── toes.R
+│                   ├── ◆FootServoStatic.R◆
+│                   └── FootCollider.R
+├── Peach2D
+├── KibiHandler
+└── Kibidango
+```
+:::
 
 ヒエラルキー構造がこうなっており、それぞれ
 
 なおPresetsはステージ上のオブジェクトにも同様にあてがわれています。
 
-## 入力の伝達
-指の曲げ具合は、毎フレームこんな感じでバケツリレーされていきます。
-
-```mermaid
-flowchart LR
-  P["HandsInputProcessor<br>指の曲げ具合"] --> G[GameFlow]
-  G --> Pu[PuppetController]
-  G --> C[CutsFlow]
-  G --> I[InFlow]
-  C --> E[CutExecutor]
-  E -->|使う指だけ| Pu
-  E --> J["IJudge<br>お題の判定"]
-  I --> J
-  Pu --> S["ServoController<br>関節を動かす"]
-```
-
-# その他演出
-## ステージ
 ## カンペUI
 めくれて指示が出るUI！XRのUI感があって非常に好き。
 ![カンペがめくれて、ナレーション、お題、成功と切り替わる](/images/puppet-cuecard-flip.gif)
@@ -519,7 +948,7 @@ private void Apply(CueCardModel model)
     }
 }
 ```
-ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかった。
+ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかったです。
 
 
 ## 指ぬき/糸
@@ -659,6 +1088,168 @@ public class WireController : MonoBehaviour
 ここまではいらんくね感がつよい
 
 ## チュートリアル
+
+# 全体の制御
+まず、ゲーム全体の流れがこんな感じ。
+
+```mermaid
+flowchart TB
+  subgraph Main["ゲーム全体"]
+    direction LR
+    Start([起動]) --> A[[チュートリアル]]
+    A --> B[[カット]]
+    B --> C[[エンディング]]
+    C --> End([おしまい])
+  end
+  Main -.-> In & Cuts & Out
+
+  subgraph In["チュートリアル"]
+    direction TB
+    I0([開始]) --> I1[両手を定位置に置く] --> I2[指ぬきがはまり、<br>糸が伸びる]
+    I2 --> I3[カチンコに触る]
+    I3 --> I4[お題を出す]
+    I4 --> I5[ポーズを3秒キープ]
+    I5 --> I6{次の<br>お題は？}
+    I6 -->|ある| I4
+    I6 -->|ない| I7([カットへ])
+  end
+  subgraph Cuts["カット"]
+    direction TB
+    C0([開始]) --> C1[[カットを演じる]]
+    C1 --> C2{次の<br>カットは？}
+    C2 -->|ある| C1
+    C2 -->|ない| C3([エンディングへ])
+  end
+  subgraph Out["エンディング"]
+    direction TB
+    O0([開始]) --> O1[全カットの<br>ハイライトを流す] --> O2[ステージの映像に<br>「終」を重ねる]
+    O2 --> O3([おしまい])
+  end
+
+  classDef frame fill:none,stroke:#999
+  class Main,In,Cuts,Out frame
+```
+
+これを動かしているクラスたちがこう。
+
+```mermaid
+classDiagram
+  class GameFlow { +Run() UniTask }
+  class InFlow { +Run() UniTask }
+  class CutsFlow { +Run() UniTask }
+  class OutFlow { +Run() UniTask }
+  class StartHandsFlow { +Run() UniTask }
+  class CutExecutor {
+    <<abstract>>
+    +Exec() UniTask~bool~
+  }
+  class IJudge {
+    <<interface>>
+    +Success bool
+  }
+  class HighlightRecorder {
+    +Save()
+    +GetRecorded()
+  }
+  class EndingController { +Show() }
+
+  GameFlow --> InFlow : チュートリアル
+  GameFlow --> CutsFlow : カット
+  GameFlow --> OutFlow : エンディング
+  InFlow --> StartHandsFlow : 糸をつなぐ
+  InFlow --> IJudge : お題の判定
+  CutsFlow --> "5" CutExecutor : 順番に実行
+  CutExecutor --> IJudge : お題の判定
+  CutExecutor --> HighlightRecorder : 残す
+  OutFlow --> HighlightRecorder : 取り出す
+  OutFlow --> EndingController : 流す
+```
+
+コードはこう。マジでこのまま。
+
+```cs
+// GameFlow.cs
+private async UniTaskVoid Loop(CancellationToken token)
+{
+    _looping = true;
+    using var linkedCts = // 略
+    // チュートリアル
+    _audio.PlayOpBgm();
+    await _in.Run(linkedCts.Token);
+    // カット
+    _audio.PlayPlayingBgm();
+    await _cuts.Run(linkedCts.Token);
+    // エンディング
+    _audio.PlayEdBgm();
+    _audio.PlayEndSound();
+    await _out.Run(linkedCts.Token);
+}
+```
+UniTaskってすごいすぎる。シンプルですね～。
+
+---
+
+`_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。
+
+## InFlow
+```mermaid
+flowchart LR
+  Start([開始]) --> Connect[[手と人形を<br>糸でつなぐ]]
+  Connect --> Move[人形が動く]
+  Move --> Clapper[カチンコに<br>触る]
+  Clapper --> Hello[あいさつ]
+  Hello --> Pose[お題のポーズを<br>3秒キープ]
+  Pose --> More{次の<br>お題は？}
+  More -->|ある| Pose
+  More -->|ない| Cuts([カットへ])
+```
+
+「手と人形を糸でつなぐ」の中身はこう。
+
+```mermaid
+flowchart LR
+  Start([開始]) --> Hands[両手を<br>定位置に置く]
+  Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
+  Thread --> Keep{1.5秒<br>置いたまま？}
+  Keep -->|離れた| Hands
+  Keep -->|そのまま| Done([つながった])
+```
+
+ここら辺に制御というか仕様というかが詰まっているので、なんというかすごくやかましい。
+
+```cs
+public async UniTask Run(CancellationToken token)
+{
+    using var linkedCts = // 略
+    _startButton.Hide();
+    _ending.Hide();
+    _recorder.Clear();
+    _stage.ClearPresets();
+    _wire.SetAllEnergy(0.5f);
+    _effect.InAnimate();
+    _puppet.SetAnimate(false);
+    _cueCard.Empty();
+    
+    await _startHandsFlow.Run(linkedCts.Token);
+    
+    _effect.Animate();
+    _puppet.TetherController.SetUp();
+    _stage.ApplyInputs(HandInputTypes.All);
+    _stage.ThimblesAsSuccess();
+    _puppet.SetAnimate(true);
+    
+    await UniTask.WaitForSeconds(_settings.ButtonDuration, cancellationToken: linkedCts.Token);
+    _startButton.Activate();
+    //　...
+}
+```
+
+ここんとこを奇麗にしようと思ったらそれこそmrubyとかluaのスクリプト言語記述にするとか、がっつり仕様策定してプロパティで観れるけど、出来るのはコレっ！って指定する感じなんかなぁ。ソフトウェアのあるべき姿で別にそこまで悪くもないけど、バグらせやすい箇所だしエンジニア依存が激しく、そこは難しいな～と思う。
+
+自分は極力参照や役割を下へ下へと切ってゆき、最上位から1, 2段落ちたあたりのスクリプトで柔軟かつ完全に制御を取り仕切る。という考え方がどうやら根底にあるらしい。
+
+ただそこにInputの最適化やゲームループとデバックループのランタイムみたいな話が生えてきて、そこの関係性をどう取り仕切るかがまだうまくできてない感じだなぁ。そもそも想定を切り切れていない/把握しきれない。
+
 
 # カットの制御
 ## CutsFlow
@@ -887,167 +1478,6 @@ flowchart LR
 
   Cuts --> C5["勝利の帰還<br>FreedomExecutor"]
 ```
-# 全体の制御
-まず、ゲーム全体の流れがこんな感じ。
-
-```mermaid
-flowchart TB
-  subgraph Main["ゲーム全体"]
-    direction LR
-    Start([起動]) --> A[[チュートリアル]]
-    A --> B[[カット]]
-    B --> C[[エンディング]]
-    C --> End([おしまい])
-  end
-  Main -.-> In & Cuts & Out
-
-  subgraph In["チュートリアル"]
-    direction TB
-    I0([開始]) --> I1[両手を定位置に置く] --> I2[指ぬきがはまり、<br>糸が伸びる]
-    I2 --> I3[カチンコに触る]
-    I3 --> I4[お題を出す]
-    I4 --> I5[ポーズを3秒キープ]
-    I5 --> I6{次の<br>お題は？}
-    I6 -->|ある| I4
-    I6 -->|ない| I7([カットへ])
-  end
-  subgraph Cuts["カット"]
-    direction TB
-    C0([開始]) --> C1[[カットを演じる]]
-    C1 --> C2{次の<br>カットは？}
-    C2 -->|ある| C1
-    C2 -->|ない| C3([エンディングへ])
-  end
-  subgraph Out["エンディング"]
-    direction TB
-    O0([開始]) --> O1[全カットの<br>ハイライトを流す] --> O2[ステージの映像に<br>「終」を重ねる]
-    O2 --> O3([おしまい])
-  end
-
-  classDef frame fill:none,stroke:#999
-  class Main,In,Cuts,Out frame
-```
-
-これを動かしているクラスたちがこう。
-
-```mermaid
-classDiagram
-  class GameFlow { +Run() UniTask }
-  class InFlow { +Run() UniTask }
-  class CutsFlow { +Run() UniTask }
-  class OutFlow { +Run() UniTask }
-  class StartHandsFlow { +Run() UniTask }
-  class CutExecutor {
-    <<abstract>>
-    +Exec() UniTask~bool~
-  }
-  class IJudge {
-    <<interface>>
-    +Success bool
-  }
-  class HighlightRecorder {
-    +Save()
-    +GetRecorded()
-  }
-  class EndingController { +Show() }
-
-  GameFlow --> InFlow : チュートリアル
-  GameFlow --> CutsFlow : カット
-  GameFlow --> OutFlow : エンディング
-  InFlow --> StartHandsFlow : 糸をつなぐ
-  InFlow --> IJudge : お題の判定
-  CutsFlow --> "5" CutExecutor : 順番に実行
-  CutExecutor --> IJudge : お題の判定
-  CutExecutor --> HighlightRecorder : 残す
-  OutFlow --> HighlightRecorder : 取り出す
-  OutFlow --> EndingController : 流す
-```
-
-コードはこう。マジでこのまま。
-
-```cs
-// GameFlow.cs
-private async UniTaskVoid Loop(CancellationToken token)
-{
-    _looping = true;
-    using var linkedCts = // 略
-    // チュートリアル
-    _audio.PlayOpBgm();
-    await _in.Run(linkedCts.Token);
-    // カット
-    _audio.PlayPlayingBgm();
-    await _cuts.Run(linkedCts.Token);
-    // エンディング
-    _audio.PlayEdBgm();
-    _audio.PlayEndSound();
-    await _out.Run(linkedCts.Token);
-}
-```
-UniTaskってすごいすぎる。シンプルですね～。
-
----
-
-`_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。
-
-## InFlow
-```mermaid
-flowchart LR
-  Start([開始]) --> Connect[[手と人形を<br>糸でつなぐ]]
-  Connect --> Move[人形が動く]
-  Move --> Clapper[カチンコに<br>触る]
-  Clapper --> Hello[あいさつ]
-  Hello --> Pose[お題のポーズを<br>3秒キープ]
-  Pose --> More{次の<br>お題は？}
-  More -->|ある| Pose
-  More -->|ない| Cuts([カットへ])
-```
-
-「手と人形を糸でつなぐ」の中身はこう。
-
-```mermaid
-flowchart LR
-  Start([開始]) --> Hands[両手を<br>定位置に置く]
-  Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
-  Thread --> Keep{1.5秒<br>置いたまま？}
-  Keep -->|離れた| Hands
-  Keep -->|そのまま| Done([つながった])
-```
-
-ここら辺に制御というか仕様というかが詰まっているので、なんというかすごくやかましい。
-
-```cs
-public async UniTask Run(CancellationToken token)
-{
-    using var linkedCts = // 略
-    _startButton.Hide();
-    _ending.Hide();
-    _recorder.Clear();
-    _stage.ClearPresets();
-    _wire.SetAllEnergy(0.5f);
-    _effect.InAnimate();
-    _puppet.SetAnimate(false);
-    _cueCard.Empty();
-    
-    await _startHandsFlow.Run(linkedCts.Token);
-    
-    _effect.Animate();
-    _puppet.TetherController.SetUp();
-    _stage.ApplyInputs(HandInputTypes.All);
-    _stage.ThimblesAsSuccess();
-    _puppet.SetAnimate(true);
-    
-    await UniTask.WaitForSeconds(_settings.ButtonDuration, cancellationToken: linkedCts.Token);
-    _startButton.Activate();
-    //　...
-}
-```
-
-ここんとこを奇麗にしようと思ったらそれこそmrubyとかluaのスクリプト言語記述にするとか、がっつり仕様策定してプロパティで観れるけど、出来るのはコレっ！って指定する感じなんかなぁ。ソフトウェアのあるべき姿で別にそこまで悪くもないけど、バグらせやすい箇所だしエンジニア依存が激しく、そこは難しいな～と思う。
-
-自分は極力参照や役割を下へ下へと切ってゆき、最上位から1, 2段落ちたあたりのスクリプトで柔軟かつ完全に制御を取り仕切る。という考え方がどうやら根底にあるらしい。
-
-ただそこにInputの最適化やゲームループとデバックループのランタイムみたいな話が生えてきて、そこの関係性をどう取り仕切るかがまだうまくできてない感じだなぁ。そもそも想定を切り切れていない/把握しきれない。
-
 
 ## OutFlow
 ```mermaid
@@ -1226,8 +1656,18 @@ public class HandTrackingData
 
 
 # 開発用機能
-# 運用ツール
-## Adb Mirraring
+# Tools
+本ゲームは、主に展示をターゲットとしており、展示者側のセットアップ体験を上げるためいくつかのアプリ外スクリプト群が存在します。
+
+QuestとWindowsPCへのUSB接続で、次のことを意識して構築されています
+- ローカル完結
+- 誰でも手軽に扱える
+- 拡張性がある
+
+各種単体でも動作可能で、実行順を問わない。
+
+## mirror
+Questの画面をUSBで接続したミラーリングします。
 
 ## WebSocket
 実は本アプリ、アプリ内でサーバーを立ててそこからWebSocket配信をしています。
