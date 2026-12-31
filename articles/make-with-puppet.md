@@ -6,6 +6,14 @@ published: false
 published_at: "2025-08-27 15:43"
 ---
 
+はじめまして、へのへのんと申します。
+本記事では、チームで制作したゲーム「Make with Puppet」の技術的な話を紹介します。少々長くなってしまったので、気になるところだけでもつまみ食いしていってもらえたら幸いです。
+
+なお、こちらの記事は、Iwaken Lab. Advent Calendar 2026の17日目の記事になります。
+色んなメンバーの楽しい記事がたくさんありますので、もしお時間ありましたらほかの記事も覗いてみてください。
+https://qiita.com/advent-calendar/2026/iwakenlab
+
+
 # Make with Puppet
 Make with Puppetとは、ハンドトラッキングで人形を操るXRなゲームです。
 
@@ -16,10 +24,10 @@ BitSummitGameJamに始まり、Iwaken Lab.の5周年記念イベント、THE イ
 
 ## メンバーと役割
 チームメンバーは、次の四名です。
-ToLpaz ( @T_yao_K )
-もふるね ( @mofurune_k )
-としめ ( @toshime528 )
-へのへのん ( @henohenon_8282 )
+ToLpaz ( [@T_yao_K](https://x.com/T_yao_K) )
+もふるね ( [@mofurune_k](https://x.com/mofurune_k) )
+としめ ( [@toshime528](https://x.com/toshime528) )
+へのへのん ( [@henohenon_8282](https://x.com/henohenon_8282) )
 
 自分は技術面を頑張ったのでその辺のことをとにかく書いてみたよって記事になります。
 
@@ -78,7 +86,7 @@ https://booth.pm/ja/items/4007364
 この制御したRagdoll挙動をプレイヤーに気持ちよく触ってもらうには、
 物理演算特有のふにゃふにゃ感/物理オブジェクトへの接触を残しつつ、即座のリアクション/正確な制御感を提供する必要があります。
 
-// 宇宙ネコ
+![宇宙ネコ](/images/space-cat.jpg =500x)
 *無茶を言わないでほしい*
 
 ### TorqueJointServo
@@ -89,7 +97,6 @@ https://booth.pm/ja/items/4007364
 
 スクリプトがこう。
 
-:::details Calc.cs
 ```cs
 // 目標の角度と、今の角度の差
 var deltaRotation = desired * Quaternion.Inverse(rb.rotation);
@@ -107,8 +114,6 @@ Desiredの中身はこんな感じで、ここに制御が混ざってくる感�
 var desired = rb.transform.parent.rotation * target * offset;
 ```
 
-:::
-
 数学が難しいですね。AIさんにお助け願いながら、まぁとにかく頑張りました。
 
 #### 難儀
@@ -122,11 +127,9 @@ var desired = rb.transform.parent.rotation * target * offset;
 めちゃめちゃ苦戦して、オミットしてもいいんじゃね？論争も発生しました。でも、やりたくってぇ～。
 なんとかなってくれました。ありがとう。
 
-:::details docs/phisics.md
-残ってたお気持ちです。
+:::details 残ってたDocs
 
 ```md
-
 # Puppet Physics
 
 ## ラグドール思想
@@ -170,27 +173,27 @@ transformの回転なども試したのですが、やっぱり動きの雰囲�
 
 今回は吊るされてるから接地考えなくてもいい！大変じゃないな！とみせかけて全然そんなことはありません。両手の位置に対する人形の位置を割り出して上げる必要があるんですね。これがむつかしいんだ。
 
-![普通の持ち方、上下にずれた手、横に大きく広げた手、縦に大きく広げた手。人形はどこにいるべき？](/images/puppet-hands.png)
+![普通の持ち方、横に大きく開いた手、縦に大きく開いた手、縦横に大きく開いた手。人形はどこにいるべき？](/images/puppet-hands.png)
 *いろんな状態を考慮してあげる必要がある;;*
 
 単純な中央+offsetだとこうなるし、
 
-![両手の中央から同じ長さだけ下に人形を置いた場合。上下にずらすと手が人形に当たり、横に広げても高さが変わらない](/images/puppet-hands-mid.png)
+![両手の中央から同じ長さだけ下に人形を置いた場合。手を大きく開いても人形の下がる量が変わらず、縦に開くと手が人形に当たる](/images/puppet-hands-mid.gif)
 
 左右距離の補正をかけたoffsetとかだとこうなる
 
-![両手の左右の距離だけで下げる量を決めた場合。横に広げると上がるが、縦にずらすと人形が落ちてしまう](/images/puppet-hands-dist.png)
+![両手の左右の距離だけで下げる量を決めた場合。横に開くと上がるが、縦に開くと人形が落ちてしまう](/images/puppet-hands-dist.gif)
 
 こうなってほしいわけです。
 
-![最終的なロジック。両手を広げるほど、人形が両手の間に引き寄せられる](/images/puppet-hands-final.png)
+![最終的なロジック。両手を広げるほど、人形が両手の間に引き寄せられる](/images/puppet-hands-final.gif)
 *伝われぇ(切実*
 
 ということで最終的なターゲット算出ロジックはこちら。左右の距離に応じて0~1~2と変化させる形。
 
-// なんかいい感じのグラフ的なやつwith実践の動画？
+![両手をいろいろ動かした様子。両手の距離に応じてweightが2から0に変わり、人形の位置が決まる](/images/puppet-weight.gif)
 
-:::details logic
+:::details スクリプト
 ```cs
 var anchor = (l + r) / 2;
 
@@ -220,9 +223,13 @@ target.AddForce(-target.linearVelocity * (damping * dampFactor));
 :::
 
 ### YawTorqueServo
-腰の角度も特別な実装になっています。
+腰は、角度もちょっと特別な実装になっています。
 
-:::details logic
+Y軸、人形の向く方向は2つの手の向く方向からとり、X/Zは指定角度(常にまっすぐ)。なので腕をクロスさせるとこっちを向いてくれます。
+
+![Y軸の向きは両手の向きに合わせて回り、X軸とZ軸は固定。腕をクロスさせると人形がこっちを向く](/images/puppet-hands-cross.gif)
+
+:::details スクリプト
 ```cs
 var direction = Quaternion.LookRotation(_tips.L.Center() - _tips.R.Center(), Vector3.up);
 
@@ -235,10 +242,6 @@ var desired = Quaternion.Euler(desiredEuler.x, directionEuler.y, desiredEuler.z)
 ```
 :::
 
-Y軸、人形の向く方向は2つの手の向く方向からとり、X/Zは指定角度(常にまっすぐ)。なので腕をクロスさせるとこっちを向いてくれます。
-
-![普通に構えると人形は背中を向け、腕をクロスさせるとこっちを向く](/images/puppet-hands-cross.png)
-
 <!-- --- -->
 
 <!--この辺、依存の切り方とか命名がうまくできてなくてうーんとなってる...ぴえん...-->
@@ -249,7 +252,7 @@ Y軸、人形の向く方向は2つの手の向く方向からとり、X/Zは指
 ![指を曲げると、その指の値が0から1に変わる](/images/puppet-curl.gif)
 
 ## XrHandSource
-これをどうやって取ってるかというと、ハンドトラッキング中に表示されるこのグレーの手の指関節のオブジェクトをそのまま取っています。
+これをどうやって取ってるかというと、ハンドトラッキング中に表示されるこのグレーの手の各関節位置をそのまま取っています。
 
 ![ハンドトラッキング中に表示されるグレーの手。右手には、取っている15個の関節の位置と向きを重ねてある](/images/puppet-tracked-hand.png)
 
@@ -332,11 +335,10 @@ classDiagram
   CutExecutor --> PuppetController : 人形
   PuppetController --> ServoController : 各関節の動き
 ```
-(各スクリプトは雰囲気で感じてください)
+(唐突なクラス図(雰囲気だけ感じてくだされば幸い))
 
-:::details ms
-### Why not MessagePipe?
-別にMessagePipeでなくてもよいんですが、何らかのGlobalなMessageBrocker、或いは末端にHandsInputProcesserをDIしてそこから購買する形。にすれば、このバケツリレーを回避することができます。
+:::details Why not MessagePipe
+(別にMessagePipeでなくてもよいんですが、)何らかのGlobalなMessageBrocker、或いは末端にHandsInputProcesserをDIしてそこから購買する形。にすれば、次のようにこのバケツリレーを回避することができます。
 
 ```mermaid
 classDiagram
@@ -364,6 +366,8 @@ classDiagram
 
 だと考えたからですね。
 
+---
+
 #### Q. どうだった？
 A. 失敗だったと思います！！！
 
@@ -372,10 +376,10 @@ A. 失敗だったと思います！！！
 
 この規模/速度感なら多少の安定性を売る方が安い。多分。。
 
----
+<!-- --- -->
 
-採用理由、甘かったというか実装してるときに楽しくなっちゃったのもあるのよね。
-まぁ楽しくない実装って辛いからね...しょうがないよ...という気持ちもありつつ、大体の負債はこのエゴが招いているので何とも言えない。
+<!--採用理由、甘かったというか実装してるときに楽しくなっちゃったのもあるのよね。-->
+<!--まぁ楽しくない実装って辛いからね...しょうがないよ...という気持ちもありつつ、大体の負債はこのエゴが招いているので何とも言えない。-->
 
 :::
 
@@ -384,7 +388,9 @@ A. 失敗だったと思います！！！
 
 ![付け根だけ、先の2関節だけ、全部。どの曲げ方でも値は1になる](/images/puppet-bend.gif)
 
-:::details コード
+ガチゲームならもっとガチガチにしてもいいですが、ハッピーな展示にしたいので、誰でもある程度遊べるように、操作したいとおりに操作できるように、色々試行錯誤しています。
+
+:::details スクリプト
 ```cs
 private static float FingerNormalizeAngle(HandTrackingData hand, Finger finger)
 {
@@ -429,708 +435,7 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
 ```
 :::
 
-ガチゲームならもっとガチガチにしてもいいですが、ハッピーな展示にしたいので、誰でもある程度遊べるように、操作したいとおりに操作できるように、色々試行錯誤しています。
-
-これが正解！とはまだ言い切れない。
-
-# その他演出
-## Stage
-
-## Puppet
-本ゲームではカットに応じて、様々な姿の人形が登場し、またそれぞれ可動可能範囲や軸が違ったりします。
-![カットごとの人形の比較。桃から誕生は両腕が上下、お供探しは左腕が前後、鬼との決戦は右腕が前後に動く。固定の関節は灰色の四角](/images/puppet-preset-compare.png)
-
-これらをどうにか管理するのか。
-
-![右足のヒエラルキー。関節ごとにActiveとDeactiveがあり、その下にサーボが並ぶ。使うものだけオンになっている](/images/puppet-hierarchy-leg.png =400x)
-
-まぁこんな感じの原始的なオブジェクトに紐づく制御なわけですね。
-具体的には、2段階に分けた管理をしています
-
-### ControllableJoint
-まずアクティブ非アクティブのオブジェクト切り替えがあって、
-
-```cs
-[Serializable]
-public struct ControllableJoint
-{
-    [SerializeField] private GameObject active;
-    [SerializeField] private GameObject deActive;
-
-    [Button]
-    public void SetActive(bool value)
-    {
-        active.SetActive(value);
-        deActive.SetActive(!value);
-    }
-}
-```
-
-それを運用で、各関節ごとに1つずつ設定していきます。
-![HandJointsのインスペクター。指ごとに、動かす関節のActiveとDeactiveが入っている](/images/puppet-handjoints-inspector.png =400x)
-
-### Presets
-次はPresetsです。これはカットの種類に応じてアクティブなオブジェクトを制御します。
-
-![Presetsのインスペクター。桃から誕生と鬼との決戦の2つ。オンにするサーボと、おしゃぶりや刀などの小物が違う](/images/puppet-presets-inspector.png)
-
-:::details コード
-```cs
-[Serializable]
-public class PresetsController<T> where T: Enum
-{
-    [SerializeField]
-    private SerializedDictionary<T, GameObject[]> values;
-    public IReadOnlyDictionary<T, GameObject[]> Values => values;
-
-    public void Clear()
-    {
-        foreach (var os in values.Values)
-        {
-            foreach (var o in os)
-            {
-                o.SetActive(false);
-            }
-        }
-    }
-
-    public void Add(T type)
-    {
-        if(!HasType(type)) return;
-        foreach (var o in values[type])
-        {
-            o.SetActive(true);
-        }
-    }
-
-    public void Remove(T type)
-    {
-        if(!HasType(type)) return;
-        foreach (var o in values[type])
-        {
-            o.SetActive(false);
-        }
-    }
-
-    private bool HasType(T type) { /* 略 */　}
-
-    public void Reset(T[] types)
-    {
-        Clear();
-        
-        if (types == null || types.Length == 0) return;
-
-        var typeSet = new HashSet<T>(types);
-        foreach (var (t, os) in values)
-        {
-            if (!typeSet.Contains(t)) continue;
-            foreach (var o in os)
-            {
-                o.SetActive(true);
-            }
-        }
-    }
-
-    public void Reset(T type)
-    {
-        Reset(new[] { type });
-    }
-}
-```
-:::
-
-### Hierarchy運用
-
-なんか結果としてはPresetsだけで十分だった感がすごいんですが、
-
-![人形全体のヒエラルキー。関節ごとにActiveとDeactiveがあり、その下にサーボがずらっと並ぶ。使うものだけオンになっている](/images/puppet-hierarchy.png)
-
-:::details 全部のヒエラルキー（246個）
-```
-Puppet
-├── CageMesh
-├── root
-│   └── hips
-│       ├── ◆HipsYawTorqueServo◆
-│       ├── ●HipsTetherController●
-│       ├── spine
-│       │   └── chest
-│       │       ├── ✅ChestActive
-│       │       │   └── ●ChestServoDynamic●
-│       │       ├── 💤ChestDeactive
-│       │       │   └── ◆ChestServoStatic◆
-│       │       ├── 📌ChestTip
-│       │       ├── 💍ChestAcce
-│       │       │   └── Hata
-│       │       └── upperchest
-│       │           ├── bust001.L
-│       │           │   └── bust002.L
-│       │           ├── bust001.R
-│       │           │   └── bust002.R
-│       │           ├── neck
-│       │           │   └── head
-│       │           │       ├── ✅HeadActive
-│       │           │       │   └── ●HeadServoDynamic●
-│       │           │       ├── 💤HeadDeactive
-│       │           │       │   └── ◆HeadServoStatic◆
-│       │           │       ├── 📌HeadTip
-│       │           │       ├── 💍HeadAcce
-│       │           │       │   ├── Hachimaki
-│       │           │       │   ├── Mage
-│       │           │       │   └── Oshaburi
-│       │           │       ├── eye.L
-│       │           │       └── eye.R
-│       │           ├── shoulder.L
-│       │           │   └── upper_arm.L
-│       │           │       ├── thpIndexL
-│       │           │       │   ├── tip
-│       │           │       │   ├── arrows
-│       │           │       │   │   ├── inArrow
-│       │           │       │   │   └── outArrow
-│       │           │       │   ├── audio
-│       │           │       │   └── GameObject
-│       │           │       ├── 📌UpperArmTip.L
-│       │           │       ├── thpIndexL
-│       │           │       │   ├── tip
-│       │           │       │   ├── arrows
-│       │           │       │   │   ├── inArrow
-│       │           │       │   │   └── outArrow
-│       │           │       │   ├── audio
-│       │           │       │   └── GameObject
-│       │           │       ├── ✅UpperArmActive.L
-│       │           │       │   ├── ●UpperArmServoFan.L●
-│       │           │       │   └── ●UpperArmServoFight.L●
-│       │           │       ├── 💤UpperArmDeactive.L
-│       │           │       │   ├── ◆UpperArmServoStatic.L◆
-│       │           │       │   └── ◆UpperArmServoStaticOnitaizi.L◆
-│       │           │       └── lower_arm.L
-│       │           │           ├── thpMiddleL
-│       │           │           │   ├── tip
-│       │           │           │   ├── arrows
-│       │           │           │   │   ├── inArrow
-│       │           │           │   │   └── outArrow
-│       │           │           │   ├── audio
-│       │           │           │   └── GameObject
-│       │           │           ├── 📌LowerArmTip.L
-│       │           │           ├── thpMiddleL
-│       │           │           │   ├── tip
-│       │           │           │   ├── arrows
-│       │           │           │   │   ├── inArrow
-│       │           │           │   │   └── outArrow
-│       │           │           │   ├── audio
-│       │           │           │   └── GameObject
-│       │           │           ├── ✅LowerArmActive.L
-│       │           │           │   └── ●LowerArmServoDynamic.L●
-│       │           │           ├── 💤LowerArmDeactive.L
-│       │           │           │   ├── ◆LowerArmServoStatic.L◆
-│       │           │           │   └── ◆LowerArmServoStaticOnitaizi.L◆
-│       │           │           └── hand.L
-│       │           │               ├── ◆HandServoStatic.L◆
-│       │           │               ├── 💍HandAcce.L
-│       │           │               ├── index.proximal.L
-│       │           │               │   └── index.intermediate.L
-│       │           │               │       └── index.distal.L
-│       │           │               ├── little.proximal.L
-│       │           │               │   └── little.intermediate.L
-│       │           │               │       └── little.distal.L
-│       │           │               ├── middle.proximal.L
-│       │           │               │   └── middle.intermediate.L
-│       │           │               │       └── middle.distal.L
-│       │           │               ├── ring.proximal.L
-│       │           │               │   └── ring.intermediate.L
-│       │           │               │       └── ring.distal.L
-│       │           │               └── thumb.proximal.L
-│       │           │                   └── thumb.intermediate.L
-│       │           │                       └── thumb.distal.L
-│       │           ├── shoulder.R
-│       │           │   ├── 📌UpperArmTip.R
-│       │           │   └── upper_arm.R
-│       │           │       ├── thpIndexR
-│       │           │       │   ├── tip
-│       │           │       │   ├── arrows
-│       │           │       │   │   ├── inArrow
-│       │           │       │   │   └── outArrow
-│       │           │       │   ├── audio
-│       │           │       │   └── GameObject
-│       │           │       ├── thpIndexR
-│       │           │       │   ├── tip
-│       │           │       │   ├── arrows
-│       │           │       │   │   ├── inArrow
-│       │           │       │   │   └── outArrow
-│       │           │       │   ├── audio
-│       │           │       │   └── GameObject
-│       │           │       ├── ✅UpperArmActive.R
-│       │           │       │   ├── ●UpperArmServoFan.R●
-│       │           │       │   └── ●UpperArmServoFight.R●
-│       │           │       ├── 💤UpperArmDeactive.R
-│       │           │       │   ├── ◆UpperArmServoStatic.R◆
-│       │           │       │   └── ◆UpperArmServoStaticKibidango.R◆
-│       │           │       └── lower_arm.R
-│       │           │           ├── thpMiddleR
-│       │           │           │   ├── tip
-│       │           │           │   ├── arrows
-│       │           │           │   │   ├── inArrow
-│       │           │           │   │   └── outArrow
-│       │           │           │   ├── audio
-│       │           │           │   └── GameObject
-│       │           │           ├── 📌LowerArmTip.R
-│       │           │           ├── thpMiddleR
-│       │           │           │   ├── tip
-│       │           │           │   ├── arrows
-│       │           │           │   │   ├── inArrow
-│       │           │           │   │   └── outArrow
-│       │           │           │   ├── audio
-│       │           │           │   └── GameObject
-│       │           │           ├── ✅LowerArmActive.R
-│       │           │           │   └── ●LowerArmServoDynamic.R●
-│       │           │           ├── 💤LowerArmDeactive.R
-│       │           │           │   └── ◆LowerArmServoStatic.R◆
-│       │           │           └── hand.R
-│       │           │               ├── ◆HandServoStatic.R◆
-│       │           │               ├── 💍HandAcce
-│       │           │               │   └── Katana
-│       │           │               ├── index.proximal.R
-│       │           │               │   └── index.intermediate.R
-│       │           │               │       └── index.distal.R
-│       │           │               ├── little.proximal.R
-│       │           │               │   └── little.intermediate.R
-│       │           │               │       └── little.distal.R
-│       │           │               ├── middle.proximal.R
-│       │           │               │   └── middle.intermediate.R
-│       │           │               │       └── middle.distal.R
-│       │           │               ├── ring.proximal.R
-│       │           │               │   └── ring.intermediate.R
-│       │           │               │       └── ring.distal.R
-│       │           │               └── thumb.proximal.R
-│       │           │                   └── thumb.intermediate.R
-│       │           │                       └── thumb.distal.R
-│       │           ├── scapula.L
-│       │           └── scapula.R
-│       ├── upper_leg.L
-│       │   ├── thPuppetRingL
-│       │   │   ├── tip
-│       │   │   ├── arrows
-│       │   │   │   ├── inArrow
-│       │   │   │   └── outArrow
-│       │   │   ├── audio
-│       │   │   └── GameObject
-│       │   ├── ✅UpperLegActive.L
-│       │   │   └── ●UpperLegServoDynamic.L●
-│       │   ├── 💤UpperLegDeactive.L
-│       │   │   └── ◆UpperLegServoStatic.L◆
-│       │   ├── 📌UpperLegTip.L
-│       │   └── lower_leg.L
-│       │       ├── thPuppetLittleL
-│       │       │   ├── tip
-│       │       │   ├── arrows
-│       │       │   │   ├── inArrow
-│       │       │   │   └── outArrow
-│       │       │   ├── audio
-│       │       │   └── GameObject
-│       │       ├── thPuppetLittleL
-│       │       │   ├── tip
-│       │       │   ├── arrows
-│       │       │   │   ├── inArrow
-│       │       │   │   └── outArrow
-│       │       │   ├── audio
-│       │       │   └── GameObject
-│       │       ├── ✅LowerLegActive.L
-│       │       │   └── ●LowerLegServoDynamic.L●
-│       │       ├── 💤LowerLegDeactive.L
-│       │       │   ├── ◆LowerLegServoStatic.L◆
-│       │       │   └── ◆LowerLegServoStaticKibidango.L◆
-│       │       ├── 📌LowerLegTip.L
-│       │       └── foot.L
-│       │           ├── toes.L
-│       │           ├── ◆FootServoStatic.L◆
-│       │           └── FootCollider.L
-│       └── upper_leg.R
-│           ├── thimblesRingR]
-│           │   ├── tip
-│           │   ├── arrows
-│           │   │   ├── inArrow
-│           │   │   └── outArrow
-│           │   ├── audio
-│           │   └── GameObject
-│           ├── thimblesRingR]
-│           │   ├── tip
-│           │   ├── arrows
-│           │   │   ├── inArrow
-│           │   │   └── outArrow
-│           │   ├── audio
-│           │   └── GameObject
-│           ├── ✅UpperLegActive.R
-│           │   └── ●UpperLegServoDynamic.R●
-│           ├── 💤UpperLegDeactive.R
-│           │   ├── ◆UpperLegServoStatic.R◆
-│           │   └── ◆UpperLegServoStaticKibidango.R◆
-│           ├── 📌UpperLegTip.R
-│           └── lower_leg.R
-│               ├── thpLittleR
-│               │   ├── tip
-│               │   ├── arrows
-│               │   │   ├── inArrow
-│               │   │   └── outArrow
-│               │   ├── audio
-│               │   └── GameObject
-│               ├── thpLittleR
-│               │   ├── tip
-│               │   ├── arrows
-│               │   │   ├── inArrow
-│               │   │   └── outArrow
-│               │   ├── audio
-│               │   └── GameObject
-│               ├── ✅LowerLegActive.R
-│               │   └── ●LowerLegServoDynamic.R●
-│               ├── 💤LowerLegDeactive.R
-│               │   ├── ◆LowerLegServoStatic.R◆
-│               │   └── ◆LowerLegServoStaticKibidango.R◆
-│               ├── 📌LowerLegTip.R
-│               └── foot.R
-│                   ├── toes.R
-│                   ├── ◆FootServoStatic.R◆
-│                   └── FootCollider.R
-├── Peach2D
-├── KibiHandler
-└── Kibidango
-```
-:::
-
-ヒエラルキー構造がこうなっており、それぞれ
-
-なおPresetsはステージ上のオブジェクトにも同様にあてがわれています。
-
-## カンペUI
-めくれて指示が出るUI！XRのUI感があって非常に好き。
-![カンペがめくれて、ナレーション、お題、成功と切り替わる](/images/puppet-cuecard-flip.gif)
-
-大きく状態は4つ。
-![カンペの4つの状態。ナレーション、お題、成功、失敗](/images/puppet-cuecard-states.png)
-
-クラス構成としてはこんな感じで、自称MVPです。(厳密にそうかは自信がない)
-```mermaid
-classDiagram
-  direction TB
-  class Flow["InFlow / CutExecutor / OutFlow"]
-  class CueCardPresenter {
-    +Narration(text)
-    +Challenge(texts, duration)
-    +Success()
-    +Failed()
-    +Empty()
-    -Apply(model)
-  }
-  class CueCardModel {
-    +state : CueCardState
-    +lang : LanguageType
-    +narration : LangText
-    +challenge : ChallengeTexts
-    +ChangeState(state) CueCardModel
-  }
-  class CueCardView {
-    +TurnOver()
-    +HideAll()
-    +ShowNarration()
-    +ShowTitle()
-    +ShowSuccess()
-    +ShowFailed()
-  }
-  class CueCardState {
-    <<enumeration>>
-    None
-    Narration
-    Challenge
-    Success
-    Failed
-  }
-  Flow --> CueCardPresenter : 指示を出す
-  CueCardPresenter --> CueCardModel : 状態を変える
-  CueCardPresenter --> CueCardView : めくって表示する
-  CueCardModel --> CueCardState
-```
-ViewがUnityレイヤーのラップとしてUIインターフェースとしての提供。
-```cs
-
-public class CueCardView : MonoBehaviour
-{
-    [SerializeField] private TMP_Text narration;
-    [SerializeField] private TMP_Text title;
-    [SerializeField] private TMP_Text subTitle;
-    [SerializeField] private Slider timer;
-    [SerializeField] private GameObject success;
-    [SerializeField] private GameObject failed;
-
-    private MotionHandle _timerHandle;
-
-    public void SetNarration(string value)
-    {
-        narration.text = value;
-    }
-
-    public void SetTitle(string value)
-    {
-        title.text = value;
-    }
-    
-    // ...
-
-    public void RunTimer(float duration)
-    {
-        _timerHandle.TryCancel();
-        _timerHandle = LMotion.Create(1f, 0f, duration).Bind(timer, (x, slider) => slider.value = x);
-    }
-
-    public void HideAll()
-    {
-        HideTimer();
-        HideTitle();
-        HideSubTitle();
-        HideSuccess();
-        HideFailed();
-        HideNarration();
-    }
-
-    public void ShowTimer()
-    {
-        timer.gameObject.SetActive(true);
-    }
-
-    private void HideTimer()
-    {
-        timer.gameObject.SetActive(false);
-    }
-
-    // ...
-    
-    private void OnDestroy()
-    {
-        _timerHandle.TryCancel();
-    }
-}
-```
-
-CueCardModelはstructで純粋な状態のみを持つ。
-```cs
-public readonly struct CueCardModel
-{
-    public readonly CueCardState state;
-    public readonly LangText narration;
-    public readonly ChallengeTexts challenge;
-    public readonly bool challengeShowTimer;
-    public readonly LanguageType lang;
-
-    public CueCardModel(CueCardState state, LangText narration, ChallengeTexts challenge, bool challengeShowTimer, LanguageType lang)
-    {
-        this.state = state;
-        this.narration = narration;
-        this.challenge = challenge;
-        this.challengeShowTimer = challengeShowTimer;
-        this.lang = lang;
-    }
-
-    public CueCardModel ChangeState(CueCardState value)
-    {
-        return new CueCardModel(value, narration, challenge, challengeShowTimer, lang);
-    }
-    public CueCardModel ChangeNarration(LangText value)
-    {
-        return new CueCardModel(state, value, challenge, challengeShowTimer, lang);
-    }
-
-    // ...
-}
-```
-
-あとの接続はPresenterが全部よしなにする。常に状態に合わせて全ての再表示するような形になってるのが特徴かな。
-
-```cs
-public void Narration(LangText text)
-{
-    Apply(_model.ChangeNarration(text).ChangeState(CueCardState.Narration));
-}
-
-// ...
-
-private void Apply(CueCardModel model)
-{
-    _view.HideAll();
-
-    switch (model.state)
-    {
-        case CueCardState.None:
-            break;
-        case CueCardState.Narration:
-            _view.SetNarration(model.narration.Get(model.lang));
-            _view.ShowNarration();
-            break;
-        case CueCardState.Challenge:
-            _view.SetTitle(model.challenge.title.Get(model.lang));
-            _view.SetSubTitle(model.challenge.subTitle.Get(model.lang));
-            _view.ShowTitle();
-            _view.ShowSubTitle();
-            if (model.challengeShowTimer) _view.ShowTimer();
-            break;
-        case CueCardState.Success:
-            _view.ShowSuccess();
-            break;
-        case CueCardState.Failed:
-            _view.ShowFailed();
-            break;
-        default:
-            throw new ArgumentOutOfRangeException();
-    }
-}
-```
-ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかったです。
-
-
-## 指ぬき/糸
-### 指ぬき
-ゲームのコア、ポーズに対するインタラクションなのでそこそこ作りこんでいたり
-![指ぬきの4つの状態。使わない、曲げて、伸ばして、成功](/images/puppet-thimble-states.png)
-
-![値が0から1に近づくと、指ぬきの色が赤から緑に変わる](/images/puppet-thimble-gradient.gif)
-
-するが、逆に指を見るゲームになってしまうなどがあって、ゲームデザインの面で非常に苦戦している。
-
-### 糸
-![糸の3つの状態。接続中、使う、使わない](/images/puppet-wire-states.png)
-
-![指先から糸が伸びて、人形につながる](/images/puppet-wire-connect.gif)
-
-
-### 実装
-指ぬきが自作のメッシュ+lilToon、糸がLineRenderer+独自Shareder。
-
-```cs
-public class ControllableHighlighter: MonoBehaviour
-{
-    private static readonly int ColorId = Shader.PropertyToID("_Color");
-    private static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
-
-    [SerializeField]
-    private Color from;
-    [SerializeField]
-    private Color to;
-    [SerializeField]
-    private Color disable;
-    [SerializeField]
-    private MeshRenderer render;
-    [HorizontalLine]
-    [SerializeField]
-    private GameObject arrowRoot;
-    [SerializeField]
-    private GameObject inArrow;
-    [SerializeField]
-    private GameObject outArrow;
-
-    private bool _energized = false;
-    private float _outlineWidth = float.NaN;
-    private bool _prevSuccess = false;
-
-    public void SetProgress(float ratio)
-    {
-        if (!_energized) return;
-        render.material.SetColor(ColorId, Color.Lerp(from, to, Mathf.Clamp01(ratio)));
-        var success = 1 <= ratio;
-        SetOutline(success);
-        _prevSuccess = success;
-        if (arrowRoot != null) arrowRoot.SetActive(!success);
-    }
-
-    public void SetDirection(ArrowDirection direction)
-    {
-        if (direction == ArrowDirection.None)
-        {
-            inArrow.SetActive(false);
-            outArrow.SetActive(false);
-            return;
-        }
-        if (inArrow != null) inArrow.SetActive(direction == ArrowDirection.Inside);
-        if (outArrow != null) outArrow.SetActive(direction == ArrowDirection.Outside);
-    }
-
-    private void SetOutline(bool active)
-    {
-        if (float.IsNaN(_outlineWidth))
-        {
-            _outlineWidth = render.sharedMaterial.GetFloat(OutlineWidthId);
-        }
-        render.material.SetFloat(OutlineWidthId, active ? _outlineWidth : 0f);
-    }
-
-    public virtual void SetEnergized(bool value)
-    {
-        _energized = value;
-        if (_energized)
-        {
-            SetProgress(0);
-        }
-        else
-        {
-            render.material.SetColor(ColorId, disable);
-            SetOutline(false);
-            SetDirection(ArrowDirection.None);
-            if (arrowRoot != null) arrowRoot.SetActive(false);
-            _prevSuccess = false;
-        }
-    }
-}
-```
-
-```cs
-[RequireComponent(typeof(LineRenderer))]
-public class WireController : MonoBehaviour
-{
-    private static readonly int EnergyProperty = Shader.PropertyToID("_Energy");
-
-    [SerializeField] private Transform start;
-    [SerializeField] private Transform end;
-    [SerializeField, Range(0, 1)] public float Ratio = 0;
-
-    private LineRenderer _line;
-    private float _lastRatio = -1f;
-
-    public void SetEnergy(float value)
-    {
-        if (_line == null) _line = GetComponent<LineRenderer>();
-        _line.material.SetFloat(EnergyProperty, Mathf.Clamp01(value));
-    }
-
-    private void Awake()
-    {
-        _line = GetComponent<LineRenderer>();
-        _line.positionCount = 2;
-    }
-
-    private void Update()
-    {
-        if (!start || !end) return;
-
-        if (Math.Abs(_lastRatio - Ratio) > float.Epsilon)
-        {
-            _lastRatio = Ratio;
-        }
-
-        _line.SetPosition(0, start.position);
-        _line.SetPosition(1, Vector3.Lerp(start.position, end.position, _lastRatio));
-    }
-}
-```
-
-ここまではいらんくね感がつよい
-
-## 接続チュートリアル
-```mermaid
-flowchart LR
-  Start([開始]) --> Hands[両手を<br>定位置に置く]
-  Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
-  Thread --> Keep{1.5秒<br>置いたまま？}
-  Keep -->|離れた| Hands
-  Keep -->|そのまま| Move[人形が動く]
-  Move --> Clapper[カチンコに<br>触る]
-  Clapper --> Done([お題<br>チュートリアルへ])
-```
+もうちょっと改善の余地ある気もする。
 
 # 全体の制御
 まず、ゲーム全体の流れがこんな感じ。
@@ -1252,6 +557,8 @@ flowchart LR
 
 中途半端ダメ絶対。めっちゃ良くない。
 
+---
+
 #### Q. そもそもシーンリロードじゃダメなんですか？
 A. シーンロードにはスパイクが発生する→エンジニアのロマンが詰まっている
 
@@ -1262,8 +569,6 @@ A. シーンロードにはスパイクが発生する→エンジニアのロ�
 ::::
 
 :::details InFlow.cs
-// 全文乗せてもいいかも。Cutsの方が良いかも。
-
 ここら辺にゲームに制御をえいやっと乗せてるので、一番やかましい。
 ```cs
 public async UniTask Run(CancellationToken token)
@@ -1312,44 +617,9 @@ public async UniTask Run(CancellationToken token)
 <!-- `_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。-->
 
 ## カットの制御
-
-```cs
-public async UniTask Run(CancellationToken token)
-{
-    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, _cts.Token);
-    _audio.PlayPlayingBgm();
-    foreach (var e in _executors)
-    {
-        await ExecCut(e, linkedCts.Token);
-    }
-}
-
-private async UniTask<bool> ExecCut(CutExecutor cut, CancellationToken token, float? timeout = null)
-{
-    using var linkedCts = // 略
-    _currentCut = _injector.Inject(cut);
-    Debug.Log("cut started: " + _currentCut.Title);
-
-    try
-    {
-        var result = await _currentCut.Exec(linkedCts.Token, timeout);
-        Debug.Log("cut result: " + result);
-        return result;
-    }
-    catch (Exception e) { /* 略 */ }
-    finally
-    {
-        _currentCut?.Dispose();
-        _currentCut = null;
-    }
-}
-```
-(不思議な実装をしているので、不思議な記法になっていますね...`_injector.Inject(cut);`)
-
-### カットの実行
 InFlow後半のチュートリアルと、CutsFlowの実行にて共通して使われている、お題がでてそれに回答する。という部分の実装を見ていこうと思います。
 
-えー本プロジェクト最大の闇実装、CutExecutorです。
+<!--えー本プロジェクト最大の闇実装、CutExecutorです。-->
 
 ```mermaid
 classDiagram
@@ -1417,8 +687,8 @@ public override async UniTask<bool> Exec(CancellationToken token = default, floa
 ```
 
 ### Judge
+各カットの成功判定にはJudgeという概念があって、
 
-ジャッジという概念があって、
 ```cs
 public interface IJudge: IHandController
 {
@@ -1484,10 +754,7 @@ flowchart LR
 ```mermaid
 %%{init: {'flowchart': {'nodeSpacing': 14}}}%%
 flowchart LR
-  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"]
-  C1 --> K1["KeepJudge<br>3秒"] --> A1[AndJudge]
-  A1 --> I11["InputJudge：左人差し指 1"]
-  A1 --> I12["InputJudge：右人差し指 1"]
+  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"] --> D1["..."]
 
   Cuts --> C2["桃から誕生<br>JudgeExecutor"]
   C2 --> K2["KeepJudge<br>3秒"] --> A2[AndJudge]
@@ -1496,27 +763,17 @@ flowchart LR
   A2 --> I23["InputJudge：左薬指 0.5"]
   A2 --> I24["InputJudge：右薬指 0.5"]
 
-  Cuts --> C3["お供探し<br>JudgeExecutor"]
-  C3 --> K3["KeepJudge<br>3秒"] --> A3[AndJudge]
-  A3 --> I31["InputJudge：左人差し指 0.3"]
-  A3 --> I32["InputJudge：左中指 0.075"]
-  A3 --> I33["InputJudge：左薬指 0.5"]
-  A3 --> I34["InputJudge：右人差し指 1"]
-
-  Cuts --> C4["鬼との決戦<br>JudgeExecutor"]
-  C4 --> K4["KeepJudge<br>3秒"] --> A4[AndJudge]
-  A4 --> I41["InputJudge：左人差し指 0.2"]
-  A4 --> I42["InputJudge：左薬指 0.9"]
-  A4 --> I43["InputJudge：右人差し指 0"]
-  A4 --> I44["InputJudge：右薬指 0.7"]
-
+  Cuts --> C3["お供探し<br>JudgeExecutor"] --> D3["..."]
+  Cuts --> C4["鬼との決戦<br>JudgeExecutor"] --> D4["..."]
   Cuts --> C5["勝利の帰還<br>FreedomExecutor"]
+
+  classDef omit fill:none,stroke:none
+  class D1,D3,D4 omit
 ```
 
 
 ## XRの制御
 前回、[SketchKnights](https://note.com/mofurune/n/ncc7e92b1cd70)の時にXRシミュレーターが動かない、起動が遅い、操作性がイマイチなど色々辛みを感じていました。よって今回は非XR状態でもデバックできるようXR自体を制御することとしました。
-// シミュレーター？シミュレータ？
 
 ### XrInitFlow
 実は前述のフローの手前に、XRの起動とハンドトラッキングの手を取得するためのフローが存在します。
@@ -1624,7 +881,8 @@ AIさんと悪戦苦闘しながら設定をこねくり回していたら成功
 2. 以下を実行
 ```cs
 await XRGeneralSettings.Instance.Manager.InitializeLoader(); // XRの準備
-XRGeneralSettings.Instance.Manager.StartSubsystems(); // 動かし始める```
+XRGeneralSettings.Instance.Manager.StartSubsystems(); // 動かし始める
+```
 
 :::
 
@@ -1677,10 +935,30 @@ public class HandTrackingData
 ```
 
 こんな感じで出来てるわけですね
-// mermaidの図
 
-# 開発用機能
-// 挫折、追記できたらします...
+```mermaid
+classDiagram
+  direction LR
+  class IRawTransformsSource {
+    <<interface>>
+    +Get() UniTask~HandTrackingData~
+  }
+  class XrHandSource
+  class NonXrHandSource
+  class HandTrackingData {
+    +finger : Transform[5, 3]
+    +range : float[5, 3, 2]
+  }
+  class HandsInputProcessor { +Tick() }
+
+  IRawTransformsSource <|.. XrHandSource : ハンドトラッキングの手
+  IRawTransformsSource <|.. NonXrHandSource : 自前の手
+  IRawTransformsSource --> HandTrackingData : 渡す
+  HandsInputProcessor --> HandTrackingData : 毎フレーム読む
+```
+
+<!--# 開発用機能-->
+<!--// 挫折、追記できたらします...-->
 
 # Tools
 本ゲームでは、展示における効率/安定化を図るためにいくつかのスクリプト群を整備しました。
@@ -1712,7 +990,8 @@ flowchart LR
 
 実際にQuestで遊ぶためのアプリと、それを外から眺めるユーザー向けに実際の目線のミラーリング、劇として配信されている様子の2画面をPC側で移すわけですね。
 
-// 画像。
+![展示の様子。左のモニターに体験者の視点、右の小さい画面に番組の映像が映っている](/images/puppet-onair-booth.jpg)
+*左が体験者の視点、右が番組の映像*
 
 ## MakeWithPuppet.apk
 実際のゲームの実行ファイル！このファイル自体は普通のUnityのビルドファイルです。なので、以下のような一般的な手段でも入れて実行することができます。
@@ -1775,7 +1054,7 @@ function Start-App([switch]$Restart) {
 ### adb
 
 これらには、adb(Android devlopment bridge)というライブラリを使用しています。
-// url
+https://developer.android.com/tools/adb
 
 こいつを使えばファイルをいじいじしたりやりたい放題なんだぜ！しゅごい！
 これ自体はscrcpy(後述)の中に存在するものを使用しています
@@ -1783,20 +1062,21 @@ function Start-App([switch]$Restart) {
 ## mirror.ps1
 ミラーリングの基礎としては、scrcpyという、androidの画面を引っ張ってくるライブラリを使用しています。
 
-// scrcpyのurl
+https://github.com/Genymobile/scrcpy
 
 デフォルトでも結構いい感じだったんですが、視野の問題で手元が見切れてアテンドが難しいという難題が生まれました。
 Questのカメラはこういう2枚なので16:9で取ろうとすると狭くなっちゃうんですね。
 
-// 画像
+![Questの画面には左目と右目の映像が傾いて並んでいる。片目を16:9で切り出すと手元が見切れる](/images/puppet-mirror-eyes.png)
+*模式図です*
 
 よって、2つscrcpyを立ち上げ、いい感じに繋ぎ合わせて、それらを1つの自前のアプリとして構築しています。
 
-// 画像
+![左目の左側と右目の右側を切り出し、傾きを直して横に並べる](/images/puppet-mirror-join.png)
 
 よく見ると切れ目があるのですな。
 
-// 画像
+![つなぎ目の拡大。左右の目で見え方が違うので、少しずれる](/images/puppet-mirror-seam.png)
 
 ### ライフサイクル
 0.5秒ごとに状態を確認しがなら進めてます。
@@ -2005,7 +1285,27 @@ requestAnimationFrame(frame);
 ### WebSocket
 でこのHTMLでどうやって配信を受け取るのかというと、アプリからの通信を受け取っています。
 
-// Quest in apk からWebsocket on usbでブラウザのstage.htmlへの図
+```mermaid
+flowchart LR
+  subgraph Quest["Quest"]
+    subgraph Apk["MakeWithPuppet.apk"]
+      Cam["ステージカメラ"] --> Srv["WebSocketサーバー<br>ポート8080"]
+    end
+  end
+  subgraph PC["Windows PC"]
+    Fwd["adb forward<br>127.0.0.1:8080"]
+    subgraph Browser["ブラウザ"]
+      Page["stage.html"]
+    end
+  end
+  Srv <==>|"USB"| Fwd
+  Fwd <==>|"WebSocket<br>映像と操作"| Page
+
+  style Quest fill:#6e82ff1a,stroke:#9370db
+  style PC fill:#ffa0322e,stroke:#9370db
+  style Apk fill:none,stroke:#9370db
+  style Browser fill:none,stroke:#9370db
+```
 
 そのために、アプリ内でサーバーを立てて、そこからWebSocket配信をしているのですね。
 
@@ -2064,7 +1364,18 @@ sequenceDiagram
 
 して、上記を一斉に実行するonair.ps1が存在します。
 
-// フローチャート
+```mermaid
+flowchart TD
+  Start(["onair.ps1"]) --> Q1{"同じ版のアプリが<br>入っている？"}
+  Q1 -->|いいえ| Install["install.ps1<br>apkを入れる"] --> Q2
+  Q1 -->|はい| Q2{"KEEP_AWAKE=1？"}
+  Q2 -->|はい| Prox["prox.ps1<br>近接センサーを止める"] --> Forward
+  Q2 -->|いいえ| Forward["forward.ps1<br>USBの通り道を作る"]
+  Forward --> Launch["launch.ps1<br>アプリを起動"]
+  Launch --> Mirror["mirror.ps1<br>ミラーを開く"]
+  Mirror --> Stage["stage.ps1<br>stage.htmlを開く"]
+  Stage --> Done(["オンエア中"])
+```
 
 ```
 Bundle
@@ -2201,6 +1512,8 @@ Quest 3 は両目の映像が横に並び、目ごとに逆向きに傾いてい
 ローカル完結で手軽にできつつ、全然動かん！みたいな事態もほぼほぼ回避できていて、結構お気に入りいり。
 あとWebSocketで通信するのは自分にとって結構革命で。今回のようにミラーリングや運営操作はもちろん、協力プレイとかかなり夢が広がる気がしています。
 
+---
+
 ### Q.重くないんすか？
 A. 重いです！が、頑張ってます。
 
@@ -2208,7 +1521,7 @@ scrcpyへの共有と、サーバー自体は大したことないですが配�
 
 一応配信側のfpsや解像度が若干犠牲になってて、比べるとわかる、かも。
 
-// 画像
+![ゲーム内（72fps）と配信（15fps）で、同じ動きを並べた比較](/images/puppet-stream-fps.gif)
 
 ---
 
@@ -2231,7 +1544,35 @@ Bad
 ## Bundle
 上記は特にQuestXRについて説明しましたが、フォールバックとして、PCXRもビルド出せるようにしてあります。
 
-// Treeママ
+```
+Tools/Bundle
+├── Common              # 全部のビルドに入れる
+│   └── scripts
+│       └── stage.html
+├── Quest               # Questのビルドに入れる
+│   ├── README.md
+│   ├── onair.cmd
+│   └── scripts
+│       ├── config.ini
+│       ├── forward.ps1
+│       ├── install.ps1
+│       ├── launch.ps1
+│       ├── lib.ps1
+│       ├── mirror.ps1
+│       ├── onair.ps1
+│       ├── prox.ps1
+│       ├── stage.ps1
+│       └── mirror
+│           ├── README.md
+│           ├── ChildJob.cs
+│           ├── MirrorForm.cs
+│           ├── MirrorStage.cs
+│           ├── MirrorTile.cs
+│           ├── MirrorToolbar.cs
+│           └── ScrcpyRunner.cs
+└── PCXR                # PCXRのビルドに入れる
+    └── README.md
+```
 
 ### build.cs
 Unity自体のビルドとBundleの構築をします。
@@ -2248,97 +1589,12 @@ PCVRだとこんな感じです。
 ### scrcpy, adb
 インストールの手間が増えちゃうため、同梱するか悩んだんですが、載せるにはでかいこと、アプリのバージョン違っても共通で動かせるよなーってことで外部ファイルとしました。自動インスコスクリプト...作れる気もしたんだけど、怪しい動きになっちゃいそうだな〜と思ったので却下。ある程度意識して扱ってほしいところでもあるしね。
 
-# モデル
+# おわりに
+ここまでお読みいただきありがとうございました。
 
-![素体から完成までの移り変わり](/images/puppet-model-history.png)
+## おわりのはじまり
+大遅刻してしまい誠に申し訳ございません。本当にごめんなさい...
 
-![手袋の移り変わりと、それぞれへの感想](/images/puppet-model-glove.png)
+ラグドール部分+aぐらいで出そうと思ってたんですが、ハッカソン前後で自分をうまく時間取れず。。ならもういっそ書けるだけ書くかってことでいっぱいかいてみました。でも終わってない！いっぱいっていうほどいっぱいではない！でもさすがにもう年が変わってまう！！！ってことで公開しました。
 
-![Tシャツの移り変わり](/images/puppet-model-shirt.png)
-
-![わきにできたこぶとへこみ](/images/puppet-model-tankobu.png)
-
-# 最適化
-
-
-
----
-
-なんというか、今見ると全体的に実装雑で苦しい...ぴえん。
-まぁ何はともあれ、これでデジタル人形操りの完成っちゅーわけやな。
-
-
-
-
-
-でWebSocketにjpegを次のような流れで投げるわけです。
-
-```mermaid
-%%{init: {'sequence': {'mirrorActors': false}}}%%
-sequenceDiagram
-    box rgba(110,130,255,0.10) Unityアプリ
-        participant Cam as Stage<br/>Camera
-        participant Srv as StageStream<br/>Server
-        participant Enc as RenderTexture<br/>JpgEncoder
-        participant Feed as FrameFeed
-        participant Ses as StageStream<br/>Session
-    end
-    box rgba(255,160,50,0.18) ブラウザ
-        participant Page as stage.html
-    end
-
-    par フレームの生成
-        loop 1/15秒ごと（接続がある場合）
-            Srv->>+Cam: RenderCount
-            Cam-->>-Srv: 描画回数
-            opt 前回の送信後に描画あり
-                Srv-)+Enc: EncodeAsync(Texture)
-                Note over Enc: GPUから非同期で読み出し<br/>別スレッドでJPEGに圧縮
-                Enc-->>-Srv: JPEG
-                Srv->>Feed: Publish(JPEG)
-                Note over Feed: 最新フレームを更新
-            end
-        end
-    and フレームの送信（接続ごと）
-        loop 接続中
-            Ses->>+Feed: WaitNewer(送信済み番号)
-            Feed-->>-Ses: 最新フレーム
-            Ses-)Page: JPEG（64KBごとに分割）
-        end
-    end
-```
-```mermaid
-flowchart TD
-    subgraph app[Unityアプリ]
-        direction TD
-        rt["RenderTexture<br/>GPU上の画像"]
-        raw["生の画素データ<br/>約4.2MB"]
-        jpg["JPEG<br/>約220KB"]
-        rt -->|"AsyncGPUReadback<br/>で読み出し"| raw
-        raw -->|"別スレッドで<br/>圧縮"| jpg
-    end
-    subgraph web[ブラウザ]
-        direction TD
-        blob["JPEG<br/>約220KB"]
-        cv["canvas<br/>画面に表示"]
-        blob -->|"画像に戻して<br/>描画"| cv
-    end
-    jpg ==>|"WebSocket<br/>64KBごとに分割"| blob
-    style app fill:#6e82ff1a,stroke:#9370db
-    style web fill:#ffa0322e,stroke:#9370db
-```
-### StageCamera
-本ゲームには、実際に演じている番組の映像として三人称視点のカメラがあります。
-この映像はゲーム中のプレイヤー正面の返しのモニターで見える他、外から見ている人にも見えるようになっています。
-![ゲームの中ではプレイヤー正面のモニターに、ゲームの外では見ている人の画面に、同じステージの映像が映る](/images/puppet-stage-overview.png)
-
-カメラ自体はLayerとかRenderTextureを設定してあるシンプルなものです。
-![ステージカメラのInspector。ProjectionはOrthographic、Culling MaskはDefaultとOnlyStageCamera、Output TextureはStageCameraTexture](/images/puppet-stage-camera-inspector.png =430x)
-
-### Spout
-実はまだPCVRだったころ、Spoutと言うWindows上でリアルタイムなテクスチャのやりとりをしてくれるやつを使っていました。
-https://github.com/leadedge/Spout2
-https://github.com/keijiro/KlakSpout
-上のSpout2が本体で、そのUnity版がKlakSpout。Unity内でSpoutSenderコンポーネントでいい感じに出力してあげて、Spout2のreleaseにあるspout-recieber.exeで見る。と言う形式ですね。
-
-詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結で普通に軽いし、UI/ドメイン知識的につまづく部分はちょっとあったけど、機能として必要十分で快適でした。
+でも全然書ききれてないんだナァ。時間があれば、、書き足します。
