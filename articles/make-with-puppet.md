@@ -445,7 +445,7 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
 
 これは、PresetsControllerというモノを使って管理しています。
 
-:::details PresetsController
+::::details PresetsController
 一応実装
 ```cs
 [Serializable]
@@ -510,6 +510,24 @@ public class PresetsController<T> where T: Enum
 }
 ```
 
+---
+
+:::details SerializedDictionary
+こちらの記事のものを使わせてもらっております。
+https://qiita.com/kat_out/items/98420ae6dcdfee58dd07
+なお3年前の記事なので、もしかしたら最適ではない部分などもあるかもです。
+
+---
+
+なんとついに6.6では公式サポートされるらしいです。嬉しいですね。
+https://zenn.dev/monry/articles/20260616-unity66-serializable-dictionary
+::::
+
+![ステージのPresetsのインスペクター。カットごとに、出すオブジェクトが1つずつ登録されている](/images/puppet-stage-presets-inspector.png =400x)
+
+Enumに応じてオブジェクト群を設定し、それを外部からよしなに切り替えてもらうわけです。
+
+:::details Serializable
 Serializableを付けてるので、こうするとどこでも使える。
 
 ```cs
@@ -518,26 +536,8 @@ private PresetsController<CutType> _stagePresets;
 public PresetsController<CutType> StagePresets => _stagePresets;
 ```
 
----
-
-ちなみにSerializedDictionaryの標準実装なんてなかったので、こちらの記事のものを使わせてもらっております。
-https://qiita.com/kat_out/items/98420ae6dcdfee58dd07
-なお3年前の記事なので、もしかしたら最適ではない部分などもあるかもです。
-
-ついに6.6では公式サポートされるらしいです。嬉しいですね。
-https://zenn.dev/monry/articles/20260616-unity66-serializable-dictionary
+(Serializable、使ってて楽しいのですが、稀によく挙動信用できなくなるので、JSONのほうがおすすめだったりします。)
 :::
-
-![ステージのPresetsのインスペクター。カットごとに、出すオブジェクトが1つずつ登録されている](/images/puppet-stage-presets-inspector.png =400x)
-
-![ステージのヒエラルキー。カットごとに背景の親とキャラの親が並ぶ。お供探しの背景と犬、猿、キジだけがオンになっている](/images/puppet-stage-hierarchy.png =300x)
-
-Enumに応じてオブジェクト群を設定し、それを外部からよしなに切り替えてもらうわけです。
-
----
-
-(Serializable、使ってて楽しいのですが、稀によく挙動信用できなくなるので、今はJSONのほうがおすすめだったりします。)
-
 
 ## カンペUI
 めくれて指示が出るUI！XRのUI感があって非常に好き。
