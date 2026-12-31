@@ -3,6 +3,7 @@
   "module": "index.ts",
   "type": "module",
   "scripts": {
+    "dev": "bun run scripts/preview/server.ts",
     "convert": "bun run scripts/obsidian-to-zenn.ts",
     "convert:watch": "bun run scripts/obsidian-to-zenn.ts && echo 'Conversion completed'"
   },
