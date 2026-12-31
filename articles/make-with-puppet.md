@@ -437,6 +437,296 @@ private static float JointNormalizeAngle(Transform joint, float min, float max)
 
 もうちょっと改善の余地ある気もする。
 
+# その他演出
+## Stage
+場面に応じて、キャラ+背景が展開されます。
+
+![カットごとに背景が切り替わり、割りばしに付いたキャラがステージの下から出てくる様子](/images/puppet-stage-props.gif)
+
+これは、PresetsControllerというモノを使って管理しています。
+
+:::details PresetsController
+一応実装
+```cs
+[Serializable]
+public class PresetsController<T> where T: Enum
+{
+    [SerializeField]
+    private SerializedDictionary<T, GameObject[]> values;
+    public IReadOnlyDictionary<T, GameObject[]> Values => values;
+
+    public void Clear()
+    {
+        foreach (var os in values.Values)
+        {
+            foreach (var o in os)
+            {
+                o.SetActive(false);
+            }
+        }
+    }
+
+    public void Add(T type)
+    {
+        if(!HasType(type)) return;
+        foreach (var o in values[type])
+        {
+            o.SetActive(true);
+        }
+    }
+
+    public void Remove(T type)
+    {
+        if(!HasType(type)) return;
+        foreach (var o in values[type])
+        {
+            o.SetActive(false);
+        }
+    }
+
+    private bool HasType(T type) { /* 略 */　}
+
+    public void Reset(T[] types)
+    {
+        Clear();
+        
+        if (types == null || types.Length == 0) return;
+
+        var typeSet = new HashSet<T>(types);
+        foreach (var (t, os) in values)
+        {
+            if (!typeSet.Contains(t)) continue;
+            foreach (var o in os)
+            {
+                o.SetActive(true);
+            }
+        }
+    }
+
+    public void Reset(T type)
+    {
+        Reset(new[] { type });
+    }
+}
+```
+
+Serializableを付けてるので、こうするとどこでも使える。
+
+```cs
+[SerializeField]
+private PresetsController<CutType> _stagePresets;
+public PresetsController<CutType> StagePresets => _stagePresets;
+```
+
+---
+
+ちなみにSerializedDictionalyの標準実装なんてなかったので、こちらの記事のものを使わせてもらっております。
+https://qiita.com/kat_out/items/98420ae6dcdfee58dd07
+なお3年前の記事なので、もしかしたら最適ではない部分などもあるかもです。
+
+ついに6.3では公式サポートされるらしいです。嬉しいですね。
+https://zenn.dev/monry/articles/20260616-unity66-serializable-dictionary
+:::
+
+![ステージのPresetsのインスペクター。カットごとに、出すオブジェクトが1つずつ登録されている](/images/puppet-stage-presets-inspector.png =400x)
+
+![ステージのヒエラルキー。カットごとに背景の親とキャラの親が並ぶ。お供探しの背景と犬、猿、キジだけがオンになっている](/images/puppet-stage-hierarchy.png =300x)
+
+Enumに応じてオブジェクト群を設定し、それを外部からよしなに切り替えてもらうわけです。
+
+---
+
+(Serializable、使ってて楽しいのですが、稀によく挙動信用できなくなるので、今はJSONのほうがおすすめだったりします。)
+
+
+## カンペUI
+めくれて指示が出るUI！XRのUI感があって非常に好き。
+![カンペがめくれて、ナレーション、お題、成功と切り替わる](/images/puppet-cuecard-flip.gif)
+
+大きく状態は4つ。
+![カンペの4つの状態。ナレーション、お題、成功、失敗](/images/puppet-cuecard-states.png)
+
+クラス構成としてはこんな感じで、自称MVPです。(厳密にそうかは自信がない)
+```mermaid
+classDiagram
+  direction TB
+  class Flow["InFlow / CutExecutor / OutFlow"]
+  class CueCardPresenter {
+    +Narration(text)
+    +Challenge(texts, duration)
+    +Success()
+    +Failed()
+    +Empty()
+    -Apply(model)
+  }
+  class CueCardModel {
+    +state : CueCardState
+    +lang : LanguageType
+    +narration : LangText
+    +challenge : ChallengeTexts
+    +ChangeState(state) CueCardModel
+  }
+  class CueCardView {
+    +TurnOver()
+    +HideAll()
+    +ShowNarration()
+    +ShowTitle()
+    +ShowSuccess()
+    +ShowFailed()
+  }
+  class CueCardState {
+    <<enumeration>>
+    None
+    Narration
+    Challenge
+    Success
+    Failed
+  }
+  Flow --> CueCardPresenter : 指示を出す
+  CueCardPresenter --> CueCardModel : 状態を変える
+  CueCardPresenter --> CueCardView : めくって表示する
+  CueCardModel --> CueCardState
+```
+ViewがUnityレイヤーのラップとしてUIインターフェースとしての提供。
+:::details CueCardView.cs
+```cs
+public class CueCardView : MonoBehaviour
+{
+    [SerializeField] private TMP_Text narration;
+    [SerializeField] private TMP_Text title;
+    [SerializeField] private TMP_Text subTitle;
+    [SerializeField] private Slider timer;
+    [SerializeField] private GameObject success;
+    [SerializeField] private GameObject failed;
+
+    private MotionHandle _timerHandle;
+
+    public void SetNarration(string value)
+    {
+        narration.text = value;
+    }
+
+    public void SetTitle(string value)
+    {
+        title.text = value;
+    }
+    
+    // ...
+
+    public void RunTimer(float duration)
+    {
+        _timerHandle.TryCancel();
+        _timerHandle = LMotion.Create(1f, 0f, duration).Bind(timer, (x, slider) => slider.value = x);
+    }
+
+    public void HideAll()
+    {
+        HideTimer();
+        HideTitle();
+        HideSubTitle();
+        HideSuccess();
+        HideFailed();
+        HideNarration();
+    }
+
+    public void ShowTimer()
+    {
+        timer.gameObject.SetActive(true);
+    }
+
+    private void HideTimer()
+    {
+        timer.gameObject.SetActive(false);
+    }
+
+    // ...
+    
+    private void OnDestroy()
+    {
+        _timerHandle.TryCancel();
+    }
+}
+```
+:::
+
+CueCardModelはstructで純粋な状態のみを持つ。
+:::details CueCardModel.cs
+```cs
+public readonly struct CueCardModel
+{
+    public readonly CueCardState state;
+    public readonly LangText narration;
+    public readonly ChallengeTexts challenge;
+    public readonly bool challengeShowTimer;
+    public readonly LanguageType lang;
+
+    public CueCardModel(CueCardState state, LangText narration, ChallengeTexts challenge, bool challengeShowTimer, LanguageType lang)
+    {
+        this.state = state;
+        this.narration = narration;
+        this.challenge = challenge;
+        this.challengeShowTimer = challengeShowTimer;
+        this.lang = lang;
+    }
+
+    public CueCardModel ChangeState(CueCardState value)
+    {
+        return new CueCardModel(value, narration, challenge, challengeShowTimer, lang);
+    }
+    public CueCardModel ChangeNarration(LangText value)
+    {
+        return new CueCardModel(state, value, challenge, challengeShowTimer, lang);
+    }
+
+    // ...
+}
+```
+:::
+
+あとの接続はPresenterが全部よしなにする。常に状態に合わせて全ての再表示するような形になってるのが特徴かな。
+
+:::details CueCardPresenter.cs（抜粋）
+```cs
+public void Narration(LangText text)
+{
+    Apply(_model.ChangeNarration(text).ChangeState(CueCardState.Narration));
+}
+
+// ...
+
+private void Apply(CueCardModel model)
+{
+    _view.HideAll();
+
+    switch (model.state)
+    {
+        case CueCardState.None:
+            break;
+        case CueCardState.Narration:
+            _view.SetNarration(model.narration.Get(model.lang));
+            _view.ShowNarration();
+            break;
+        case CueCardState.Challenge:
+            _view.SetTitle(model.challenge.title.Get(model.lang));
+            _view.SetSubTitle(model.challenge.subTitle.Get(model.lang));
+            _view.ShowTitle();
+            _view.ShowSubTitle();
+            if (model.challengeShowTimer) _view.ShowTimer();
+            break;
+        case CueCardState.Success:
+            _view.ShowSuccess();
+            break;
+        case CueCardState.Failed:
+            _view.ShowFailed();
+            break;
+        default:
+            throw new ArgumentOutOfRangeException();
+    }
+}
+```
+:::
+ちょっと過剰な気もするけど、役割分けが明確だし安定していて、非常に扱いやすかったです。
+
 # 全体の制御
 まず、ゲーム全体の流れがこんな感じ。
 
@@ -1226,7 +1516,7 @@ flowchart TD
 ```
 
 ```
-Builds/Quest/{ビルド日時}
+Builds/QuestKit/{ビルド日時}
 ├── MakeWithPappet.apk
 ├── onair.cmd
 ├── README.md
@@ -1394,72 +1684,37 @@ Bad
 :::
 
 ## 配布形式
-上記は特にQuestXRについて説明しましたが、フォールバックとして、PCXRもビルド出せるようにしてあります。
+こんな感じのGitHubのReleaseで配布しています(チーム内専用)
 
 ![GitHubのリリースページ。PCXRのzip、Questのapk、QuestKitのzipが添付されている](/images/puppet-release.png)
 
+ここまでは特にXRKitの内容について説明しましたが、フォールバックとして、PCXR、通常のapkもビルド出せるようにしてあります。
+
 ### PCXRの構成
+exeを始めとしたUnityの出力+README.md, scripts/stage.html。こっちはずいぶんとシンプル。
+
 ```
 Builds/PCXR/{ビルド日時}
 ├── MakeWithPappet.exe          # これをダブルクリックで起動
-├── README.md
+├── README.md                   # PCXR固有のREADME.md
 ├── scripts
 │   └── stage.html              # 番組の映像と操作パネル
-│
-│   # 以下はUnityが出力するもの
-├── MakeWithPappet_Data         # シーンや素材など
-├── MonoBleedingEdge            # C#の実行環境
-├── D3D12
-├── UnityPlayer.dll
-├── UnityCrashHandler64.exe
-└── RuntimeActionBindings.json
+└── ...                         # その他Unityの出力するdllなど
 ```
 
 ### Bundle
-```
-Tools/Bundle
-├── Common              # 全部のビルドに入れる
-│   └── scripts
-│       └── stage.html
-├── Quest               # Questのビルドに入れる
-│   ├── README.md
-│   ├── onair.cmd
-│   └── scripts
-│       ├── config.ini
-│       ├── forward.ps1
-│       ├── install.ps1
-│       ├── launch.ps1
-│       ├── lib.ps1
-│       ├── mirror.ps1
-│       ├── onair.ps1
-│       ├── prox.ps1
-│       ├── stage.ps1
-│       └── mirror
-│           ├── README.md
-│           ├── ChildJob.cs
-│           ├── MirrorForm.cs
-│           ├── MirrorStage.cs
-│           ├── MirrorTile.cs
-│           ├── MirrorToolbar.cs
-│           └── ScrcpyRunner.cs
-└── PCXR                # PCXRのビルドに入れる
-    └── README.md
-```
-
-### BuildScript.cs
-Unity自体のビルドとBundleの構築をします。
-
-これをこうする感じ。
+で、これらをよしなにビルド&リリースするための仕組みとして、Bundleというものがあります。
+イメージはこんな感じ。
 
 ```mermaid
 flowchart LR
   subgraph Src["Tools/Bundle"]
     Q["Quest"]
-    C["Common"]
     P["PCXR"]
+    C["Common"]
   end
   Unity["Unityのビルド"]
-  subgraph OutQ["Builds/Quest/{ビルド日時}"]
+  subgraph OutQ["Builds/QuestKit/{ビルド日時}"]
     QB["apk ＋ onair.cmd<br>README.md ＋ scripts"]
   end
   subgraph OutP["Builds/PCXR/{ビルド日時}"]
@@ -1473,8 +1728,50 @@ flowchart LR
   P --> PB
 ```
 
-:::details BuildScript.cs（抜粋）
-```cs
+Bundleの中にQuest専用とPCXR専用、そして両社共有のCommonフォルダがそれぞれあり、ビルドと組み合わせて配布する形式です。
+
+最終的なフォルダの全体像はこちら。
+
+```
+Tools
+├── Bundle              # ビルドに同梱するもの
+│   ├── Common          # 全部のビルドに入れる
+│   │   └── scripts
+│   │       └── stage.html
+│   ├── Quest           # Questのビルドに入れる
+│   │   ├── README.md
+│   │   ├── onair.cmd
+│   │   └── scripts
+│   │       ├── config.ini
+│   │       ├── forward.ps1
+│   │       ├── install.ps1
+│   │       ├── launch.ps1
+│   │       ├── lib.ps1
+│   │       ├── mirror.ps1
+│   │       ├── onair.ps1
+│   │       ├── prox.ps1
+│   │       ├── stage.ps1
+│   │       └── mirror
+│   │           ├── README.md
+│   │           ├── ChildJob.cs
+│   │           ├── MirrorForm.cs
+│   │           ├── MirrorStage.cs
+│   │           ├── MirrorTile.cs
+│   │           ├── MirrorToolbar.cs
+│   │           └── ScrcpyRunner.cs
+│   └── PCXR            # PCXRのビルドに入れる
+│       └── README.md
+├── build.ps1           # コマンドからビルドする
+└── logcat.ps1          # Questのログを見る
+```
+
+ほとんどQuestのscriptsですが、、構成としてはまぁうまくまとめられたかな。
+
+#### BuildScript.cs
+で、上記のBundle含めビルド実行をするためのスクリプトがC#側に存在します。
+
+:::details BuildScript.cs
+```cs BuildScript.cs
 private const string BuildsRoot = "Builds";
 // ビルドに同梱するもの。Common/ は全ビルドに、{Quest|PCXR}/ はそのビルドにだけコピーする
 private const string BundleRoot = "Tools/Bundle";
@@ -1524,38 +1821,18 @@ private static void CopyDirectory(string from, string to)
 ```
 :::
 
-### 最終配布形式
-こんな感じでGitHubで配布してあります。
+この子をBundle/build.ps1から呼ぶ。という形式ですね。
 
+```ps1 build.ps1
+$method = @{ PCXR = 'BuildScript.BuildPCXR'; Quest = 'BuildScript.BuildQuest'; All = 'BuildScript.BuildAll' }[$Target]
+$unityArgs = @('-batchmode', '-quit', '-projectPath', "`"$ProjectPath`"", '-executeMethod', $method, '-logFile', "`"$log`"")
+if ($Target -eq 'PCXR') { $unityArgs += @('-buildTarget', 'Win64') }
+if ($Target -eq 'Quest') { $unityArgs += @('-buildTarget', 'Android') }
 
-Questの版はこんな感じ。
-
-```
-MakeWithPappet-QuestKit-{バージョン}.zip
-├── MakeWithPappet.apk
-├── onair.cmd
-├── README.md
-└── scripts
-    ├── config.ini
-    ├── onair.ps1
-    ├── stage.html
-    └── ...
+$proc = Start-Process -FilePath $unity -ArgumentList $unityArgs -Wait -PassThru -NoNewWindow
 ```
 
-PCVRだとこんな感じです。
-
-```
-MakeWithPappet-PCXR-{バージョン}.zip
-├── MakeWithPappet.exe
-├── MakeWithPappet_Data
-├── README.md
-├── scripts
-│   └── stage.html
-└── ...                 # Unityが出すdllなど
-```
-
-### scrcpy, adb
-インストールの手間が増えちゃうため、同梱するか悩んだんですが、載せるにはでかいこと、アプリのバージョン違っても共通で動かせるよなーってことで外部ファイルとしました。自動インスコスクリプト...作れる気もしたんだけど、怪しい動きになっちゃいそうだな〜と思ったので却下。ある程度意識して扱ってほしいところでもあるしね。
+こんな感じで色々指定して実行してます。
 
 # おわりに
 :::details おわりのはじまり
