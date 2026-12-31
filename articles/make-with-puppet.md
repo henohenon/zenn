@@ -1559,7 +1559,7 @@ Bad
 
 ---
 
-Iwaken Lab. アドベントカレンダーには、16日に[さくたまさんの記事](https://zenn.dev/sakutama_11/articles/effef7db8e2fd3)、18日に[ゆづすけさんの記事](https://note.com/yudzusuke_/n/n2515ff88e7ed)が上がっています。併せてほかの記事もぜひご覧ください！
+Iwaken Lab. アドベントカレンダー、16日は[さくたまさんの記事](https://zenn.dev/sakutama_11/articles/effef7db8e2fd3)、18日は[ゆづすけさんの記事](https://note.com/yudzusuke_/n/n2515ff88e7ed)です。ほかの記事もぜひご覧ください！
 
 ▽ Iwaken Lab. Advent Calendar 2026　▽
 https://qiita.com/advent-calendar/2026/iwakenlab
