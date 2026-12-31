@@ -2,6 +2,7 @@
 title: "Make with Puppetの技術の話詰め合わせ"
 emoji: "🍑"
 type: "tech"
+topics: ["unity", "xr", "metaquest"]
 published: true
 ---
 
