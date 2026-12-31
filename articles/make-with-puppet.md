@@ -617,161 +617,8 @@ public async UniTask Run(CancellationToken token)
 <!-- `_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。-->
 
 ## カットの制御
-InFlow後半のチュートリアルと、CutsFlowの実行にて共通して使われている、お題がでてそれに回答する。という部分の実装を見ていこうと思います。
 
-<!--えー本プロジェクト最大の闇実装、CutExecutorです。-->
-
-```mermaid
-classDiagram
-  class CutsFlow { +Run() UniTask }
-  class CutExecutor {
-    <<abstract>>
-    +Exec() UniTask~bool~
-  }
-  class JudgeExecutor
-  class UntilJudgeExecutor
-  class FreedomExecutor
-  class IJudge {
-    <<interface>>
-    +Success bool
-  }
-  CutsFlow --> "5" CutExecutor : 順番に実行
-  CutExecutor <|-- JudgeExecutor : 制限時間内にお題
-  CutExecutor <|-- UntilJudgeExecutor : できるまで待つ
-  CutExecutor <|-- FreedomExecutor : 時間まで自由演技
-  JudgeExecutor --> IJudge : 成功判定
-  UntilJudgeExecutor --> IJudge : 成功判定
-```
-
-全体像はこんな感じ。
-
-こんな感じの基礎があり、
-```cs
-public abstract class CutExecutor : IDisposable, IHandController
-{
-    [Inject]
-    public void Initialize(/* 略 */);
-    
-    public abstract UniTask<bool> Exec(CancellationToken token = default, float? t = null);
-    public virtual void Tick(); 
-    public virtual void Input(HandInput input);
-    public void Dispose();
-}
-```
-
-それを適宜overrideして実装していく感じ。
-
-```cs:UntilJudgeExecutor.cs
-public override async UniTask<bool> Exec(CancellationToken token = default, float? t = null)
-{
-    using var linkedCts = // 略
-
-    CueCard.Challenge(Texts);
-    ShowStageAsync().Forget();
-    Stage.ApplyInputs(enableInputs);
-
-    await UniTask.WaitUntil(() => judge.Success, cancellationToken: linkedCts.Token);
-
-    Stage.ClearPresets();
-    Stage.ClearInputs();
-
-    Recorder.Save();
-    StageCamera.Pause();
-
-    CueCard.Success();
-    await UniTask.WaitForSeconds(GameSettings.ChallengeResultDuration, cancellationToken: linkedCts.Token);
-    CueCard.Empty();
-
-    return true;
-}
-```
-
-### Judge
-各カットの成功判定にはJudgeという概念があって、
-
-```cs
-public interface IJudge: IHandController
-{
-    bool Success { get; }
-    float Progress { get; }
-    void Tick();
-}
-```
-
-Inputだったらこんなかんじ
-```cs
-public class InputJudge: IJudge
-{
-    // ...
-    
-    public bool Success
-    {
-        get
-        {
-            var distance = Mathf.Abs(target - currentValue);
-            return distance <= range;
-        }
-    }
-
-    public virtual float Progress
-    {
-        get
-        {
-            var distance = Mathf.Abs(target - currentValue);
-            var p = 1f - Mathf.Clamp01(distance - range);
-            return p;
-        }
-    }
-
-    public virtual void Tick()
-    {
-        var p = Progress;
-        progress?.SetProgress(p);
-        direction?.SetDirection(target - currentValue);
-    }
-
-    public void Input(HandInput input)
-    {
-        if (input.type == type) currentValue = input.value;
-    }
-}
-```
-
-これらを組み合わせて、1つのお題の判定になります。
-
-```mermaid
-flowchart LR
-  L([左人差し指の値]) --> I1["InputJudge<br>目標値に近い？"]
-  R([右人差し指の値]) --> I2["InputJudge<br>目標値に近い？"]
-  I1 --> A["AndJudge<br>全部成功？"]
-  I2 --> A
-  A --> K["KeepJudge<br>3秒続いた？"]
-  K --> S([お題クリア])
-```
-
-実際のカットのデータはこんな感じ。(数字は指の目標値。0で伸ばす、1で曲げる)
-
-```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 14}}}%%
-flowchart LR
-  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"]
-  C1 --> K1["KeepJudge<br>3秒"] --> A1[AndJudge]
-  A1 --> I11["InputJudge：左人差し指 1"]
-  A1 --> I12["InputJudge：右人差し指 1"]
-
-  Cuts --> C2["桃から誕生<br>JudgeExecutor"]
-  C2 --> K2["KeepJudge<br>3秒"] --> A2[AndJudge]
-  A2 --> I21["InputJudge：左人差し指 0"]
-  A2 --> I22["InputJudge：右人差し指 0"]
-  A2 --> I23["InputJudge：左薬指 0.5"]
-  A2 --> I24["InputJudge：右薬指 0.5"]
-
-  Cuts -.-> Omit["以下省略<br>（お供探し・鬼との決戦・勝利の帰還）"]
-
-  classDef omit fill:none,stroke-dasharray:4 4
-  class Omit omit
-```
-
+![Work in Progress: Please excuse our delays](/images/puppet-wip.gif)
 
 ## XRの制御
 前回、[SketchKnights](https://note.com/mofurune/n/ncc7e92b1cd70)の時にXRシミュレーターが動かない、起動が遅い、操作性がイマイチなど色々辛みを感じていました。よって今回は非XR状態でもデバックできるようXR自体を制御することとしました。
@@ -1545,6 +1392,170 @@ Bad
 なお、最近WebXRがいい感じらしいので、次があればそっちで作りたい。
 
 :::
+
+## 配布形式
+上記は特にQuestXRについて説明しましたが、フォールバックとして、PCXRもビルド出せるようにしてあります。
+
+![GitHubのリリースページ。PCXRのzip、Questのapk、QuestKitのzipが添付されている](/images/puppet-release.png)
+
+### PCXRの構成
+```
+Builds/PCXR/{ビルド日時}
+├── MakeWithPappet.exe          # これをダブルクリックで起動
+├── README.md
+├── scripts
+│   └── stage.html              # 番組の映像と操作パネル
+│
+│   # 以下はUnityが出力するもの
+├── MakeWithPappet_Data         # シーンや素材など
+├── MonoBleedingEdge            # C#の実行環境
+├── D3D12
+├── UnityPlayer.dll
+├── UnityCrashHandler64.exe
+└── RuntimeActionBindings.json
+```
+
+### Bundle
+```
+Tools/Bundle
+├── Common              # 全部のビルドに入れる
+│   └── scripts
+│       └── stage.html
+├── Quest               # Questのビルドに入れる
+│   ├── README.md
+│   ├── onair.cmd
+│   └── scripts
+│       ├── config.ini
+│       ├── forward.ps1
+│       ├── install.ps1
+│       ├── launch.ps1
+│       ├── lib.ps1
+│       ├── mirror.ps1
+│       ├── onair.ps1
+│       ├── prox.ps1
+│       ├── stage.ps1
+│       └── mirror
+│           ├── README.md
+│           ├── ChildJob.cs
+│           ├── MirrorForm.cs
+│           ├── MirrorStage.cs
+│           ├── MirrorTile.cs
+│           ├── MirrorToolbar.cs
+│           └── ScrcpyRunner.cs
+└── PCXR                # PCXRのビルドに入れる
+    └── README.md
+```
+
+### BuildScript.cs
+Unity自体のビルドとBundleの構築をします。
+
+これをこうする感じ。
+
+```mermaid
+flowchart LR
+  subgraph Src["Tools/Bundle"]
+    Q["Quest"]
+    C["Common"]
+    P["PCXR"]
+  end
+  Unity["Unityのビルド"]
+  subgraph OutQ["Builds/Quest/{ビルド日時}"]
+    QB["apk ＋ onair.cmd<br>README.md ＋ scripts"]
+  end
+  subgraph OutP["Builds/PCXR/{ビルド日時}"]
+    PB["exe一式<br>README.md ＋ scripts"]
+  end
+  Q --> QB
+  C --> QB
+  Unity -->|apk| QB
+  Unity -->|exe| PB
+  C --> PB
+  P --> PB
+```
+
+:::details BuildScript.cs（抜粋）
+```cs
+private const string BuildsRoot = "Builds";
+// ビルドに同梱するもの。Common/ は全ビルドに、{Quest|PCXR}/ はそのビルドにだけコピーする
+private const string BundleRoot = "Tools/Bundle";
+
+private static void Build(string name, BuildTargetGroup group, BuildTarget target, string extension, BuildOptions options = BuildOptions.None)
+{
+    if (EditorUserBuildSettings.activeBuildTarget != target)
+    {
+        EditorUserBuildSettings.SwitchActiveBuildTarget(group, target);
+    }
+    if (target == BuildTarget.Android)
+    {
+        EditorUserBuildSettings.buildAppBundle = false;
+    }
+
+    var dir = Path.Combine(BuildsRoot, name, DateTime.Now.ToString("yyyyMMddHHmm"));
+    var playerOptions = new BuildPlayerOptions
+    {
+        scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(),
+        locationPathName = Path.Combine(dir, PlayerSettings.productName + extension),
+        target = target,
+        targetGroup = group,
+        options = options,
+    };
+
+    var summary = BuildPipeline.BuildPlayer(playerOptions).summary;
+    if (summary.result != BuildResult.Succeeded)
+    {
+        // batchmode では例外で終了コード 1 になる
+        throw new Exception($"[BuildScript] {name} ビルド失敗: {summary.result} (errors: {summary.totalErrors})");
+    }
+    CopyDirectory(Path.Combine(BundleRoot, "Common"), dir);
+    CopyDirectory(Path.Combine(BundleRoot, name), dir);
+    Debug.Log($"[BuildScript] {name} ビルド成功: {playerOptions.locationPathName} ({summary.totalTime:mm\\:ss})");
+}
+
+private static void CopyDirectory(string from, string to)
+{
+    if (!Directory.Exists(from)) return;
+    foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+    {
+        var dest = Path.Combine(to, file.Substring(from.Length).TrimStart('/', '\\'));
+        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        File.Copy(file, dest, true);
+    }
+}
+```
+:::
+
+### 最終配布形式
+こんな感じでGitHubで配布してあります。
+
+
+Questの版はこんな感じ。
+
+```
+MakeWithPappet-QuestKit-{バージョン}.zip
+├── MakeWithPappet.apk
+├── onair.cmd
+├── README.md
+└── scripts
+    ├── config.ini
+    ├── onair.ps1
+    ├── stage.html
+    └── ...
+```
+
+PCVRだとこんな感じです。
+
+```
+MakeWithPappet-PCXR-{バージョン}.zip
+├── MakeWithPappet.exe
+├── MakeWithPappet_Data
+├── README.md
+├── scripts
+│   └── stage.html
+└── ...                 # Unityが出すdllなど
+```
+
+### scrcpy, adb
+インストールの手間が増えちゃうため、同梱するか悩んだんですが、載せるにはでかいこと、アプリのバージョン違っても共通で動かせるよなーってことで外部ファイルとしました。自動インスコスクリプト...作れる気もしたんだけど、怪しい動きになっちゃいそうだな〜と思ったので却下。ある程度意識して扱ってほしいところでもあるしね。
 
 # おわりに
 :::details おわりのはじまり
