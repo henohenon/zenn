@@ -35,27 +35,29 @@ https://www.youtube.com/watch?v=u4c5_rsefto
 で、これをどうやって実現するのかというと、全身のパーツにColliderとRigidbodyを張り巡らせるわけです。
 
 ![人形の全身に付けたColliderとRigidbody](/images/puppet-ragdoll.png)
+*力技だなぁ*
 
 ただRigidbodyとColliderだけではバラバラと落ちていくだけですので、
 
 ![Jointがなくてバラバラに落ちる人形](/images/puppet-fall.gif)
+*transformと親子で繋がってるので、Rigidbodyを付けたら独立して動き出すわけです*
 
 JointというものでRigidbody同士をくっつけて人の形を保つわけですね。
 
 ![Jointありで落ちる人形](/images/puppet-fall-joint.gif)
 
-坂を転がしたりするともっと顕著に差が出ます。
-
 ![坂を転がした人形。左がJointなし、右がJointあり](/images/puppet-slope.gif)
+*坂を転がしたりするともっと顕著に差が出ます*
 
-Jointにはいくつか種類ありますが、今回は回転軸や角度制限のあるCharacterJointによって繋がれている形になります。
+Jointは本来シーソーやふりこなど、物理的なオブジェクトを接続する全般ためのもので、いくつか種類が存在します。
+今回は中でも角度の制限やなどがあるCharacterJointを使用しています。
 https://docs.unity3d.com/6000.1/Documentation/Manual/class-CharacterJoint.html
 
 これによって人間の可動範囲でパーツごとに物理的動作をするぐにゃぐにゃ人形ができます。
 
 ### Ragdoll Helpter
 Ragdoll helperは、Collider+Rigidbody+CharacterJointを1クリックで人型のモデルに適用してくれるアセットです。
-初期設定としてこちらを活用しています。
+初期設定のためにこちらを使用させてもらいました。
 https://assetstore.unity.com/packages/tools/modeling/ragdoll-helper-49288
 
 また、遅ればせながら今回の解説/ゲームにはこちらのモデルを使用させていただいております。大変お世話になっております。ありがとうございます。
@@ -66,23 +68,28 @@ https://booth.pm/ja/items/4007364
 ここまではまさにRagdoll(布製のぬいぐるみ人形)的な挙動について説明してきました。
 
 ![握られてぐでっとした人形](/images/puppet-grip.png)
+*ぐにゃーん*
 
 ここからは、Ragdoll挙動を制御する話になります。
 
 ![糸で決めポーズをとる人形](/images/puppet-string.png)
+*しゅわっち*
 
 この制御したRagdoll挙動をプレイヤーに気持ちよく触ってもらうには、
-物理演算特有のふにゃふにゃ感/物理オブジェクトへの接触を残しつつ、即座のリアクション/正確な制御感を提供する必要があります。無茶苦茶なことを言わないでほしい。
+物理演算特有のふにゃふにゃ感/物理オブジェクトへの接触を残しつつ、即座のリアクション/正確な制御感を提供する必要があります。
+
+// 宇宙ネコ
+*無茶を言わないでほしい*
 
 ### TorqueJointServo
-仕組み自体はシンプルです。各関節ごとにこのスクリプトがターゲット角度を計算し、そこに向かって力を加えます。(ターゲットの特定などは制御の方で解説します)
+仕組み自体はシンプルです。各関節ごとにコンポーネントを取り付け、それぞれが独立して目標角度を計算し、力を加えるわけです。
 
 ![ColliderとRigidbodyに加えて、全身15か所の関節に付けたスクリプト](/images/puppet-servo-add.png)
+*もう何が何やらですねぇ*
 
-もうなんのこっちゃですね。
+スクリプトがこう。
 
-スクリプトはこう。
-
+:::details Calc.cs
 ```cs
 // 目標の角度と、今の角度の差
 var deltaRotation = desired * Quaternion.Inverse(rb.rotation);
@@ -100,20 +107,26 @@ Desiredの中身はこんな感じで、ここに制御が混ざってくる感�
 var desired = rb.transform.parent.rotation * target * offset;
 ```
 
-数学はよくわかりませんね。まぁとにかく頑張りました。
+:::
 
-transformの回転なども試したりしたのですが、動きの雰囲気が物理のほうがよかったことと、まぁできるなら物理に回した方が比較的安定するだろうということでこういう形になりました。
+数学が難しいですね。AIさんにお助け願いながら、まぁとにかく頑張りました。
 
 #### 難儀
 仕組み自体はシンプルですが、まぁそれっぽく動かすのは本当に大変でして。
 アクションゲームのプレイヤーの物理挙動ですら苦戦するのに、キャラクタージョイントの値の調整だけでも大変なのに、無数の物理パーツを個別にイイ感じに制御できる必要があるのです。
-1関節につきこの数のパラメーターをですよ？(半分以上死にパラーメーターではあるけど)
+1関節につきこの数のパラメーターをですよ？
 
 ![前腕に付いているRigidbody、CapsuleCollider、CharacterJointのInspector](/images/puppet-inspector.png)
+*半分以上死にパラーメーターではあるけど*
 
-でも、やりたくってぇ～。ほんとに苦労したし、オミットしてもいいんじゃね？論争も発生したけど、なんとか押し通しました。以下感想です。
+めちゃめちゃ苦戦して、オミットしてもいいんじゃね？論争も発生しました。でも、やりたくってぇ～。
+なんとかなってくれました。ありがとう。
+
+:::details docs/phisics.md
+残ってたお気持ちです。
 
 ```md
+
 # Puppet Physics
 
 ## ラグドール思想
@@ -133,24 +146,32 @@ Rigidbody, CharacterJoint(by Unity)>(を自動で作成する)Ragdoll helper, (�
 ```
 
 もうちょっとでかく作るなら実際自作物理も大いにアリだと思います。
+:::
+
+#### (details vs transform)
+transformの回転なども試したのですが、やっぱり動きの雰囲気が物理のほうがよかったこと。まぁできるなら物理に回した方が安定するだろうということで最終的にこういう形に落ち着いています。
 
 ### TetherController
 さて、これで関節毎の動きはできました。次なる問題は全体の姿勢をどのように担保するかです。今のままでは関節しか動かせないので床の上でもがくことしかできません。
 
 ![床の上でもがく人形](/images/puppet-flail.gif)
+*二足歩行ってすげぇええ*
 
 [QWOP](https://foddy.net/legacy/Athletics.html)のように物理シミュレーションの側面が強い場合ならこれでもよいのですが、ゲームとして操作性は保ちたい場合。
 次のように頭か腰から強く吊るすような力を加える方法が一般的です。
 ![頭から吊るす場合と、腰から吊るす場合](/images/puppet-hang.png)
+
 今回も例に漏れず腰から吊るすようにして対応しています。
 
 ただこれも単純ではなく、Human Fall Flatを例に考えると、今接地しているか、コケていないかなどを考慮して正解の腰位置を割り出してそこに対して吊るす。みたいなことを考えてあげる必要があります。大変ですね。
 
 ![段差、ジャンプ、転倒。どこに吊るせばいいか分からない](/images/puppet-ground-simple.png)
+*いろんな状態を考慮してあげる必要がある*
 
 今回は吊るされてるから接地考えなくてもいい！大変じゃないな！とみせかけて全然そんなことはありません。両手の位置に対する人形の位置を割り出して上げる必要があるんですね。これがむつかしいんだ。
 
 ![普通の持ち方、上下にずれた手、横に大きく広げた手、縦に大きく広げた手。人形はどこにいるべき？](/images/puppet-hands.png)
+*いろんな状態を考慮してあげる必要がある;;*
 
 単純な中央+offsetだとこうなるし、
 
@@ -160,12 +181,16 @@ Rigidbody, CharacterJoint(by Unity)>(を自動で作成する)Ragdoll helper, (�
 
 ![両手の左右の距離だけで下げる量を決めた場合。横に広げると上がるが、縦にずらすと人形が落ちてしまう](/images/puppet-hands-dist.png)
 
-細かいですが、こうなってほしいわけです。
+こうなってほしいわけです。
 
 ![最終的なロジック。両手を広げるほど、人形が両手の間に引き寄せられる](/images/puppet-hands-final.png)
+*伝われぇ(切実*
 
 ということで最終的なターゲット算出ロジックはこちら。左右の距離に応じて0~1~2と変化させる形。
 
+// なんかいい感じのグラフ的なやつwith実践の動画？
+
+:::details logic
 ```cs
 var anchor = (l + r) / 2;
 
@@ -192,9 +217,12 @@ target.AddForce(-target.linearVelocity * (damping * dampFactor));
 ```
 `target`は人形。距離に応じて力の強さを変えるなどもしています。
 
+:::
+
 ### YawTorqueServo
 腰の角度も特別な実装になっています。
 
+:::details logic
 ```cs
 var direction = Quaternion.LookRotation(_tips.L.Center() - _tips.R.Center(), Vector3.up);
 
@@ -205,17 +233,18 @@ var desired = Quaternion.Euler(desiredEuler.x, directionEuler.y, desiredEuler.z)
 
 // あとはTorqueJointServoと同じ。
 ```
+:::
 
 Y軸、人形の向く方向は2つの手の向く方向からとり、X/Zは指定角度(常にまっすぐ)。なので腕をクロスさせるとこっちを向いてくれます。
 
 ![普通に構えると人形は背中を向け、腕をクロスさせるとこっちを向く](/images/puppet-hands-cross.png)
 
----
+<!-- --- -->
 
-この辺、依存の切り方とか命名がうまくできてなくてうーんとなってる...ぴえん...
+<!--この辺、依存の切り方とか命名がうまくできてなくてうーんとなってる...ぴえん...-->
 
 # 入力
-本ゲームではハンドトラッキング、特に指の曲げ具合を入力として取得/加工し、後工程に渡しています。
+本ゲームではハンドトラッキング、特に指の曲げ具合を入力として使用します。
 
 ![指を曲げると、その指の値が0から1に変わる](/images/puppet-curl.gif)
 
@@ -243,7 +272,7 @@ finger[4, 0] = bones[(int)OVRSkeleton.BoneId.XRHand_LittleProximal].Transform;
 finger[4, 1] = bones[(int)OVRSkeleton.BoneId.XRHand_LittleIntermediate].Transform;
 finger[4, 2] = bones[(int)OVRSkeleton.BoneId.XRHand_LittleDistal].Transform;
 ```
-力技ですね。
+圧倒的な力技ですね。
 
 ## HandsInputProcessor
 そうやってとったTransform群を、こんな感じで毎フレーム加工して渡していくわけです。
@@ -303,7 +332,9 @@ classDiagram
   CutExecutor --> PuppetController : 人形
   PuppetController --> ServoController : 各関節の動き
 ```
+(各スクリプトは雰囲気で感じてください)
 
+:::details ms
 ### Why not MessagePipe?
 別にMessagePipeでなくてもよいんですが、何らかのGlobalなMessageBrocker、或いは末端にHandsInputProcesserをDIしてそこから購買する形。にすれば、このバケツリレーを回避することができます。
 
@@ -346,12 +377,14 @@ A. 失敗だったと思います！！！
 採用理由、甘かったというか実装してるときに楽しくなっちゃったのもあるのよね。
 まぁ楽しくない実装って辛いからね...しょうがないよ...という気持ちもありつつ、大体の負債はこのエゴが招いているので何とも言えない。
 
+:::
+
 ## FingerNormalizeAngle
 加工の中身は単なる曲げではなく色んな曲げ方に対応できるように、ちょっとややっこしい入力の加工をしていたりします。
 
 ![付け根だけ、先の2関節だけ、全部。どの曲げ方でも値は1になる](/images/puppet-bend.gif)
 
-:::details コード。長いので折りたたみ
+:::details コード
 ```cs
 private static float FingerNormalizeAngle(HandTrackingData hand, Finger finger)
 {
@@ -1087,7 +1120,17 @@ public class WireController : MonoBehaviour
 
 ここまではいらんくね感がつよい
 
-## チュートリアル
+## 接続チュートリアル
+```mermaid
+flowchart LR
+  Start([開始]) --> Hands[両手を<br>定位置に置く]
+  Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
+  Thread --> Keep{1.5秒<br>置いたまま？}
+  Keep -->|離れた| Hands
+  Keep -->|そのまま| Move[人形が動く]
+  Move --> Clapper[カチンコに<br>触る]
+  Clapper --> Done([お題<br>チュートリアルへ])
+```
 
 # 全体の制御
 まず、ゲーム全体の流れがこんな感じ。
@@ -1105,12 +1148,13 @@ flowchart TB
 
   subgraph In["チュートリアル"]
     direction TB
-    I0([開始]) --> I1[両手を定位置に置く] --> I2[指ぬきがはまり、<br>糸が伸びる]
-    I2 --> I3[カチンコに触る]
-    I3 --> I4[お題を出す]
-    I4 --> I5[ポーズを3秒キープ]
-    I5 --> I6{次の<br>お題は？}
-    I6 -->|ある| I4
+    I0([開始]) --> I1[[接続チュートリアル]]
+    I1 --> Task
+    subgraph Task["お題チュートリアル"]
+      I4[お題を出す] --> I5[ポーズを3秒キープ]
+      I5 --> I6{次の<br>お題は？}
+      I6 -->|ある| I4
+    end
     I6 -->|ない| I7([カットへ])
   end
   subgraph Cuts["カット"]
@@ -1127,7 +1171,7 @@ flowchart TB
   end
 
   classDef frame fill:none,stroke:#999
-  class Main,In,Cuts,Out frame
+  class Main,In,Cuts,Out,Task frame
 ```
 
 これを動かしているクラスたちがこう。
@@ -1156,7 +1200,7 @@ classDiagram
   GameFlow --> InFlow : チュートリアル
   GameFlow --> CutsFlow : カット
   GameFlow --> OutFlow : エンディング
-  InFlow --> StartHandsFlow : 糸をつなぐ
+  InFlow --> StartHandsFlow : 接続チュートリアル
   InFlow --> IJudge : お題の判定
   CutsFlow --> "5" CutExecutor : 順番に実行
   CutExecutor --> IJudge : お題の判定
@@ -1165,10 +1209,10 @@ classDiagram
   OutFlow --> EndingController : 流す
 ```
 
-コードはこう。マジでこのまま。
+コードは各種こんな
 
+::::details GameFlow.cs
 ```cs
-// GameFlow.cs
 private async UniTaskVoid Loop(CancellationToken token)
 {
     _looping = true;
@@ -1187,36 +1231,40 @@ private async UniTaskVoid Loop(CancellationToken token)
 ```
 UniTaskってすごいすぎる。シンプルですね～。
 
----
-
-`_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。
-
-## InFlow
-```mermaid
-flowchart LR
-  Start([開始]) --> Connect[[手と人形を<br>糸でつなぐ]]
-  Connect --> Move[人形が動く]
-  Move --> Clapper[カチンコに<br>触る]
-  Clapper --> Hello[あいさつ]
-  Hello --> Pose[お題のポーズを<br>3秒キープ]
-  Pose --> More{次の<br>お題は？}
-  More -->|ある| Pose
-  More -->|ない| Cuts([カットへ])
-```
-
-「手と人形を糸でつなぐ」の中身はこう。
+:::details loop
+このゲームのゲームループは、エンディングまでいったら終了で、Rボタンでシーンリロードと言う構成です。同一シーンによるゲームループなどは存在しません。
 
 ```mermaid
 flowchart LR
-  Start([開始]) --> Hands[両手を<br>定位置に置く]
-  Hands --> Thread[指ぬきがはまり、<br>糸が伸びる]
-  Thread --> Keep{1.5秒<br>置いたまま？}
-  Keep -->|離れた| Hands
-  Keep -->|そのまま| Done([つながった])
+  Load([シーン読み込み]) --> Init[XrInitFlow]
+  subgraph Loop["Loop()：1回しか回らない"]
+    direction LR
+    In[InFlow] --> Cuts[CutsFlow] --> Out[OutFlow]
+  end
+  Init --> In
+  Out --> Stop([終了<br>そのまま止まる])
+  Stop -.->|Rボタンで<br>シーンリロード| Load
+  Out x-.-x|自動では<br>戻らない| In
 ```
 
-ここら辺に制御というか仕様というかが詰まっているので、なんというかすごくやかましい。
+にもかかわらずなぜ`Loop()`があるのか。
+これは単純にやれたらやりたいなーやれたらやるか〜〜と言う浅い考えでウジウジ作ってたからですね〜。やるならやるで覚悟決めて作りきる、やらないならやらないでシンプルにまとめる。の方が良かったです。
 
+中途半端ダメ絶対。めっちゃ良くない。
+
+#### Q. そもそもシーンリロードじゃダメなんですか？
+A. シーンロードにはスパイクが発生する→エンジニアのロマンが詰まっている
+
+とはいえいいことばかりではなくて、シーンリロードによるオブジェクト類の強引な初期化が手動リロードにはありません。シーンリロードの方が絶対確実だしシンプルなのだな。
+途中から同一シーンループを追加するコストは非常に重くのしかかるし、人形がゲームが終わったら倒れ込んで、次のプレイヤーで倒れた人形が再び立ち上がる〜と言う構造が非常に美しく...！みたいなことをしてたらこうなってしまった。次は明確に作ります。
+:::
+
+::::
+
+:::details InFlow.cs
+// 全文乗せてもいいかも。Cutsの方が良いかも。
+
+ここら辺にゲームに制御をえいやっと乗せてるので、一番やかましい。
 ```cs
 public async UniTask Run(CancellationToken token)
 {
@@ -1243,41 +1291,27 @@ public async UniTask Run(CancellationToken token)
     //　...
 }
 ```
+---
+思想、思想を喋りたいんだ、、が、時間がない；；
+
+/*
+
+---
 
 ここんとこを奇麗にしようと思ったらそれこそmrubyとかluaのスクリプト言語記述にするとか、がっつり仕様策定してプロパティで観れるけど、出来るのはコレっ！って指定する感じなんかなぁ。ソフトウェアのあるべき姿で別にそこまで悪くもないけど、バグらせやすい箇所だしエンジニア依存が激しく、そこは難しいな～と思う。
 
 自分は極力参照や役割を下へ下へと切ってゆき、最上位から1, 2段落ちたあたりのスクリプトで柔軟かつ完全に制御を取り仕切る。という考え方がどうやら根底にあるらしい。
 
 ただそこにInputの最適化やゲームループとデバックループのランタイムみたいな話が生えてきて、そこの関係性をどう取り仕切るかがまだうまくできてない感じだなぁ。そもそも想定を切り切れていない/把握しきれない。
+*/
 
+:::
 
-# カットの制御
-## CutsFlow
-ゲームコアのループ部分。フローチャートは次で、
+<!-- --- -->
 
-```mermaid
-flowchart LR
-  Start([開始]) --> Cut[[カットを演じる]]
-  Cut --> More{次の<br>カットは？}
-  More -->|ある| Cut
-  More -->|ない| Ending([エンディングへ])
-```
+<!-- `_audio.PlayPlayingBgm();`が二か所ある～...音系の制御、悩んだけどうまくまとまってないんだよな。-->
 
-「カットを演じる」の中身はこう。
-
-```mermaid
-flowchart LR
-  Start([開始]) --> Show[お題と舞台<br>を出す]
-  Show --> Pose[ポーズをとる<br>（制限時間あり）]
-  Pose --> Save[ハイライト<br>を残す]
-  Save --> Judge{お題<br>クリア？}
-  Judge -->|できた| Success[成功！]
-  Judge -->|できなかった| Failed[失敗...]
-  Success --> Done([次へ])
-  Failed --> Done
-```
-
-左側の実行部分は次のような実装。
+## カットの制御
 
 ```cs
 public async UniTask Run(CancellationToken token)
@@ -1290,7 +1324,7 @@ public async UniTask Run(CancellationToken token)
     }
 }
 
-private async UniTask<bool> ExecCut(CutExecutorBase cut, CancellationToken token, float? timeout = null)
+private async UniTask<bool> ExecCut(CutExecutor cut, CancellationToken token, float? timeout = null)
 {
     using var linkedCts = // 略
     _currentCut = _injector.Inject(cut);
@@ -1320,7 +1354,7 @@ InFlow後半のチュートリアルと、CutsFlowの実行にて共通して使
 ```mermaid
 classDiagram
   class CutsFlow { +Run() UniTask }
-  class CutExecutorBase {
+  class CutExecutor {
     <<abstract>>
     +Exec() UniTask~bool~
   }
@@ -1331,10 +1365,10 @@ classDiagram
     <<interface>>
     +Success bool
   }
-  CutsFlow --> "5" CutExecutorBase : 順番に実行
-  CutExecutorBase <|-- JudgeExecutor : 制限時間内にお題
-  CutExecutorBase <|-- UntilJudgeExecutor : できるまで待つ
-  CutExecutorBase <|-- FreedomExecutor : 時間まで自由演技
+  CutsFlow --> "5" CutExecutor : 順番に実行
+  CutExecutor <|-- JudgeExecutor : 制限時間内にお題
+  CutExecutor <|-- UntilJudgeExecutor : できるまで待つ
+  CutExecutor <|-- FreedomExecutor : 時間まで自由演技
   JudgeExecutor --> IJudge : 成功判定
   UntilJudgeExecutor --> IJudge : 成功判定
 ```
@@ -1343,7 +1377,7 @@ classDiagram
 
 こんな感じの基礎があり、
 ```cs
-public abstract class CutExecutorBase : IDisposable, IHandController
+public abstract class CutExecutor : IDisposable, IHandController
 {
     [Inject]
     public void Initialize(/* 略 */);
@@ -1479,17 +1513,13 @@ flowchart LR
   Cuts --> C5["勝利の帰還<br>FreedomExecutor"]
 ```
 
-## OutFlow
-```mermaid
-flowchart LR
-  Start([開始]) --> Clear[カンペを<br>空にする]
-  Clear --> Play[全カットの<br>ハイライトを流す]
-  Play --> Mark[ステージの映像に<br>「終」を重ねる]
-  Mark --> End([おしまい])
-```
 
-## XrInitFlow
-誰だお前は！と言うところですが、実は前述のフローの手前に、XRの起動とハンドトラッキングの手を取得するためのフローが存在します。
+## XRの制御
+前回、[SketchKnights](https://note.com/mofurune/n/ncc7e92b1cd70)の時にXRシミュレーターが動かない、起動が遅い、操作性がイマイチなど色々辛みを感じていました。よって今回は非XR状態でもデバックできるようXR自体を制御することとしました。
+// シミュレーター？シミュレータ？
+
+### XrInitFlow
+実は前述のフローの手前に、XRの起動とハンドトラッキングの手を取得するためのフローが存在します。
 
 ```mermaid
 classDiagram
@@ -1498,15 +1528,32 @@ classDiagram
   class InFlow { +Run() UniTask }
   class CutsFlow { +Run() UniTask }
   class OutFlow { +Run() UniTask }
-  class CutExecutorBase {
+  class StartHandsFlow { +Run() UniTask }
+  class CutExecutor {
     <<abstract>>
     +Exec() UniTask~bool~
   }
+  class IJudge {
+    <<interface>>
+    +Success bool
+  }
+  class HighlightRecorder {
+    +Save()
+    +GetRecorded()
+  }
+  class EndingController { +Show() }
+
   GameFlow --> XrInitFlow : 最初に1回だけ
   GameFlow --> InFlow : チュートリアル
   GameFlow --> CutsFlow : カット
   GameFlow --> OutFlow : エンディング
-  CutsFlow --> "5" CutExecutorBase : 順番に実行
+  InFlow --> StartHandsFlow : 接続チュートリアル
+  InFlow --> IJudge : お題の判定
+  CutsFlow --> "5" CutExecutor : 順番に実行
+  CutExecutor --> IJudge : お題の判定
+  CutExecutor --> HighlightRecorder : 残す
+  OutFlow --> HighlightRecorder : 取り出す
+  OutFlow --> EndingController : 流す
   style XrInitFlow fill:#5932FF,stroke:#5932FF,color:#fff
 ```
 
@@ -1531,35 +1578,8 @@ private async UniTaskVoid Loop(CancellationToken token)
 }
 ```
 
-### Loop()
-このゲームのゲームループは、エンディングまでいったら終了で、Rボタンでシーンリロードと言う構成です。同一シーンによる自動ループなどは存在しません。
-
-```mermaid
-flowchart LR
-  Load([シーン読み込み]) --> Init[XrInitFlow]
-  subgraph Loop["Loop()：1回しか回らない"]
-    direction LR
-    In[InFlow] --> Cuts[CutsFlow] --> Out[OutFlow]
-  end
-  Init --> In
-  Out --> Stop([終了<br>そのまま止まる])
-  Stop -.->|Rボタンで<br>シーンリロード| Load
-  Out x-.-x|自動では<br>戻らない| In
-```
-
-にもかかわらず`Loop()`や`_looping`があるのか。これは単純にやれたらやりたいなーやれたらやるか〜〜と言う浅い考えでウジウジ作ってたからですね〜。やるならやるで覚悟決めて作りきる、やらないならやらないでシンプルにまとめる。の方が良かったです。中途半端ダメ絶対。めっちゃ良くない。
-
-#### Q. そもそもシーンリロードじゃダメなんですか？
-A. シーンロードにはスパイクが発生する→エンジニアのロマンが詰まっている
-
-とはいえいいことばかりではなくて、シーンリロードによるオブジェクト類の強引な初期化が手動リロードにはありません。シーンリロードの方が絶対確実だしシンプルなのだな。
-途中から同一シーンループを追加するコストは非常に重くのしかかるし、人形がゲームが終わったら倒れ込んで、次のプレイヤーで倒れた人形が再び立ち上がる〜と言う構造が非常に美しく...！みたいなことをしてたらこうなってしまった。次は明確に作ります。
-
-### NonXrMode
-前回、[SketchKnights](https://note.com/mofurune/n/ncc7e92b1cd70)の時にXRシミュレーターが動かない、起動が遅いなど色々辛みを感じていたこと、ハンドトラッキングの操作性があまりよくないことから、今回はNonXrModeを実装しました。
-
 #### XrProvider
-次のような感じですね。
+実際の起動部分はこちら
 ```cs
 public class XrProvider: MonoBehaviour{
     
@@ -1588,12 +1608,13 @@ public class XrProvider: MonoBehaviour{
 }
 ```
 
-なんかAIと相談して設定をこねくり回していたらXRの手動起動に成功しました。これで通常のエディタだけでハンドトラッキングの開発ができるわけですね。
+AIさんと悪戦苦闘しながら設定をこねくり回していたら成功しました。
 
 ---
 
 今思うとココこそVContainerの依存解決すべきだろ感がすごいんですが、XrProviderを独立させて作って満足しちゃってますね。まぁ比較的使いまわしができそうなのはいいけど。
 
+:::details 手動起動
 #### 手動起動
 
 1. `Project Settings > XR Plug-in Management>💻>Initialize XR on Startup`をオフに。
@@ -1605,8 +1626,10 @@ public class XrProvider: MonoBehaviour{
 await XRGeneralSettings.Instance.Manager.InitializeLoader(); // XRの準備
 XRGeneralSettings.Instance.Manager.StartSubsystems(); // 動かし始める```
 
+:::
+
 ## NonXrHandSource
-XRが起動しない場合、ハンドシミュレーター用の手がないので、何にも動かせません。それの対策として自前で手のオブジェクトを用意、そのモデルから取るようにしました。
+XRが起動しない場合、ハンドシミュレーター用の手がないので、何にも動かせません。それの対策として自前で手のオブジェクトを用意、そのモデルから位置を取れるよう整備しました。
 
 ```cs
 [SerializeField] private Transform[] thumb;
@@ -1625,8 +1648,7 @@ var finger = new Transform[5, 3]
 };
 ```
 ![NonXrHandSourceのInspector。指ごとに関節のTransformを並べている](/images/puppet-nonxr-inspector.png =430x)
-
-こちらもパワーを感じますね。テストしやすいように同じ値が入れてあったりします。
+*ここでは、テストしやすいように同じ値が入れてあります*
 
 ### IRawTransformsSource
 
@@ -1654,22 +1676,338 @@ public class HandTrackingData
 }
 ```
 
+こんな感じで出来てるわけですね
+// mermaidの図
 
 # 開発用機能
+// 挫折、追記できたらします...
+
 # Tools
 本ゲームでは、展示における効率/安定化を図るためにいくつかのスクリプト群を整備しました。
 
-次のことを意識して構築されています
-- 展示に則し軽量で、堅牢である
-- 誰でも手軽に扱える
+全部正常に起動してる時の構成としてはこんな感じ。
 
-各種単体でも動作可能で、実行順を問わない。
+```mermaid
+flowchart LR
+  Player([体験者]) -->|手の動き| Game
+  subgraph Quest["Quest"]
+    Game["MakeWithPuppet.apk<br>ゲーム本体"]
+  end
+  subgraph PC["Windows PC"]
+    Mirror["mirror.ps1<br>体験者の視点"]
+    subgraph Browser["ブラウザ"]
+      Stage["stage.html<br>番組の映像と操作パネル"]
+    end
+  end
+  Quest ==>|"画面の映像<br>（scrcpy）"| Mirror
+  Game <==>|"映像と操作<br>（WebSocket）"| Stage
+  Mirror -->|見る| Audience([見ている人])
+  Stage -->|見る| Audience
+  Stage <-->|"言語の切り替え<br>リロード"| Staff([展示スタッフ])
 
-## mirror
-Questの画面をUSBで接続したミラーリングします。
+  style Quest fill:#6e82ff1a,stroke:#9370db
+  style PC fill:#ffa0322e,stroke:#9370db
+  style Browser fill:none,stroke:#9370db
+```
 
-## WebSocket
-実は本アプリ、アプリ内でサーバーを立ててそこからWebSocket配信をしています。
+実際にQuestで遊ぶためのアプリと、それを外から眺めるユーザー向けに実際の目線のミラーリング、劇として配信されている様子の2画面をPC側で移すわけですね。
+
+// 画像。
+
+## MakeWithPuppet.apk
+実際のゲームの実行ファイル！このファイル自体は普通のUnityのビルドファイルです。なので、以下のような一般的な手段でも入れて実行することができます。
+https://qiita.com/mofurune/items/34601bcff58e491d8d55
+
+でもまぁめんどくさいしQuestのUIがよく変わって辛いよねってことで、インストール/起動用のスクリプトが用意してあります
+
+:::details install.ps1
+```ps1
+function Install-App([switch]$Force) {
+    $apk = Get-ChildItem (Join-Path $PSScriptRoot '..') -Filter '*.apk' | Select-Object -First 1
+    if (-not $apk) { throw "apk が見つかりません: $(Join-Path $PSScriptRoot '..')" }
+    Wait-Device
+
+    if (-not $Force) {
+        # Quest に入っている apk とハッシュを比べる
+        $remotePath = & $Adb shell pm path $Package 2>$null | Select-Object -First 1
+        if ($remotePath -like 'package:*') {
+            $remoteHash = ((& $Adb shell sha256sum ($remotePath -replace '^package:', '').Trim()) -split '\s+')[0]
+            $localHash = (Get-FileHash $apk.FullName -Algorithm SHA256).Hash
+            if ($remoteHash -ieq $localHash) {
+                Write-Host '[install] このビルドが入っています'
+                return
+            }
+            Write-Host '[install] 入っている版がこのビルドと違うので入れ直します'
+        }
+        else {
+            Write-Host '[install] アプリが入っていないので入れます'
+        }
+    }
+
+    Write-Host "[install] $($apk.Name) を入れています…"
+    & $Adb install -r $apk.FullName
+    if ($LASTEXITCODE -ne 0) { throw '[install] 失敗しました' }
+    Write-Host '[install] 入れました'
+}
+```
+:::
+
+:::details launch.ps1
+```ps1
+function Start-App([switch]$Restart) {
+    Wait-Device
+    if (-not $Restart) {
+        & $Adb shell pidof $Package *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host '[launch] アプリは動いています'
+            return
+        }
+    }
+    $out = & $Adb shell am start -S -n "$Package/$Activity" 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $out -match 'Error') { throw "[launch] 起動できませんでした`n$out" }
+    Write-Host '[launch] アプリを起動しました'
+}
+```
+:::
+
+(ちょっと日本語がAI Slop感ある...恥ずかし)
+
+### adb
+
+これらには、adb(Android devlopment bridge)というライブラリを使用しています。
+// url
+
+こいつを使えばファイルをいじいじしたりやりたい放題なんだぜ！しゅごい！
+これ自体はscrcpy(後述)の中に存在するものを使用しています
+
+## mirror.ps1
+ミラーリングの基礎としては、scrcpyという、androidの画面を引っ張ってくるライブラリを使用しています。
+
+// scrcpyのurl
+
+デフォルトでも結構いい感じだったんですが、視野の問題で手元が見切れてアテンドが難しいという難題が生まれました。
+Questのカメラはこういう2枚なので16:9で取ろうとすると狭くなっちゃうんですね。
+
+// 画像
+
+よって、2つscrcpyを立ち上げ、いい感じに繋ぎ合わせて、それらを1つの自前のアプリとして構築しています。
+
+// 画像
+
+よく見ると切れ目があるのですな。
+
+// 画像
+
+### ライフサイクル
+0.5秒ごとに状態を確認しがなら進めてます。
+
+```mermaid
+flowchart TD
+    Open(["開く"]) --> Ask["adb で Quest の画面の状態を聞く"]
+    Ask --> Awake{"画面が<br>ついている？"}
+    Awake -- "はい" --> RunA{"scrcpy を<br>動かしている？"}
+    Awake -- "いいえ<br>（返事がないときも）" --> RunB{"scrcpy を<br>動かしている？"}
+    RunA -- "いいえ" --> Kill["Quest に残ったサーバーを止める"]
+    Kill --> Launch["タイルを全部同時に起動"]
+    Launch -. "ウィンドウが<br>全部出たら" .-> Show["まとめて見せる"]
+    RunB -- "はい" --> StopAll["全部止める<br>「Quest を待っています」"]
+    RunA -- "はい" --> Wait["0.5 秒待つ"]
+    RunB -- "いいえ" --> Wait
+    Launch --> Wait
+    StopAll --> Wait
+    Wait --> Ask
+    Ended(["scrcpy が 1 つでも終わった / R キー"]) --> StopAll
+
+    Close(["閉じる"]) --> Cleanup["Quest 側のサーバーを止め<br>Job Object を閉じる"]
+```
+Quest、スリープとか人感センサーで画面オフとかいろんな状態があって複雑なので、そこに厳密に追従しにいくよりかはポーリングで明確についてる時だけアクティブにする仕組みとしました。
+
+
+### 正式なAPI
+あとから知ったんですがこういうのあるんですね。パフォーマンス次第ですが、使えるならこっちのほうが良いと思います。
+
+## stage.html
+
+htmlです。普通の。Webサイト作るやつ。
+
+:::details stage.html
+```html
+<!doctype html>
+<!--
+  ステージカメラの表示ページ。ブラウザでこのファイルを直接開く（アプリの StageStreamServer と WebSocket でつなぐ）。
+  ステージカメラを全画面で表示し、マウスを動かすと操作パネルが出る（3 秒動かさないと、マウスカーソルと一緒に消える）。キー操作はアプリ本体と同じ。
+    1: 日本語 / 2: English / 3: 細い人形 / 4: 今の桃太郎 / R: リロード / F かダブルクリック: 全画面の切り替え（Esc でも抜ける）
+  接続先は ?server=ws://127.0.0.1:8080/ws で変えられる（省略時はこの値）。
+  Quest のときは先に adb forward tcp:8080 tcp:8080 しておく（展示では ../onair.cmd がやる）。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MakeWithPuppet Stage</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { width: 100%; height: 100%; display: block; }
+  #panel { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  body.active #panel { opacity: 1; pointer-events: auto; }
+  body:not(.active) { cursor: none; }
+  #panel button { font: 16px sans-serif; padding: 8px 14px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .85); cursor: pointer; }
+  #status { position: fixed; left: 12px; bottom: 12px; color: #888; font: 14px sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="panel">
+  <button data-action="ja">日本語 (1)</button>
+  <button data-action="en">English (2)</button>
+  <button data-action="puppet0">細い人形 (3)</button>
+  <button data-action="puppet1">今の桃太郎 (4)</button>
+  <!-- <button data-action="restart">リスタート</button> 一時停止中 -->
+  <button data-action="reload">リロード (R)</button>
+  <button id="fullscreen">全画面 (F)</button>
+</div>
+<div id="status">接続待ち…</div>
+<script>
+const server = new URLSearchParams(location.search).get("server") || "ws://127.0.0.1:8080/ws";
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+const status = document.getElementById("status");
+let ws = null;
+
+// 受け取り → 画像に変換 → 描く、の各段で「最新の 1 つ」だけを持つ。追いつかない段では古いものを捨てる
+let received = null;  // 受け取って、まだ画像にしていないコマ (Blob)
+let decoding = false;
+let decoded = null;   // 画像にし終えて、次の画面更新で描くコマ (ImageBitmap)
+let shown = null;     // 表示中のコマ（画面サイズが変わったときに描き直す用）
+
+async function decodeLatest() {
+  if (decoding) return;
+  decoding = true;
+  // received には常に最新の 1 つしか入らない。変換中に新しいコマが届いていたら、それを続けて変換する
+  // （1 回で抜けると、配信が止まったときに最後のコマが描かれずに残る）
+  while (received) {
+    const blob = received;
+    received = null;
+    try {
+      const bitmap = await createImageBitmap(blob);
+      if (decoded) decoded.close(); // 描く前に次のコマができたら、古い方は捨てる
+      decoded = bitmap;
+    } catch (e) {
+      console.warn("画像にできないコマを飛ばしました", e);
+    }
+  }
+  decoding = false;
+}
+
+// 描くのはこのループだけ。画面の更新ごとに、新しいコマか画面サイズの変化があれば描く
+function frame() {
+  if (decoded) {
+    if (shown) shown.close();
+    shown = decoded;
+    decoded = null;
+    draw(shown);
+  } else if (layout === null && shown) {
+    draw(shown);
+  }
+  requestAnimationFrame(frame);
+}
+
+// 描く位置と大きさ。画面か画像の大きさが変わったときだけ計算し直す（null で計算し直し）
+let layout = null;
+
+function updateLayout(bitmap) {
+  const w = Math.round(canvas.clientWidth * devicePixelRatio);
+  const h = Math.round(canvas.clientHeight * devicePixelRatio);
+  canvas.width = w;   // 大きさを設定し直すとキャンバスは消去される
+  canvas.height = h;
+  // テレビ（プレイヤーから見た向き）に合わせて左右反転する
+  ctx.setTransform(-1, 0, 0, 1, w, 0);
+  const scale = Math.min(w / bitmap.width, h / bitmap.height);
+  const dw = bitmap.width * scale;
+  const dh = bitmap.height * scale;
+  layout = { bw: bitmap.width, bh: bitmap.height, x: (w - dw) / 2, y: (h - dh) / 2, dw, dh };
+}
+
+// 縦横比を保って画面いっぱいに描く。毎コマ同じ場所に上書きするだけ
+function draw(bitmap) {
+  if (!layout || layout.bw !== bitmap.width || layout.bh !== bitmap.height) updateLayout(bitmap);
+  ctx.drawImage(bitmap, layout.x, layout.y, layout.dw, layout.dh);
+}
+window.addEventListener("resize", () => { layout = null; });
+
+// アプリから JPEG が届くたびに画像にする。切断・再起動されても 1 秒後につなぎ直す
+function connect() {
+  ws = new WebSocket(server);
+  ws.binaryType = "blob";
+  ws.onopen = () => { status.textContent = ""; };
+  ws.onmessage = e => {
+    received = e.data;
+    decodeLatest();
+  };
+  ws.onclose = () => {
+    status.textContent = "接続待ち…";
+    setTimeout(connect, 1000);
+  };
+}
+
+const confirms = { reload: "シーンをリロードしますか？" };
+function send(action) {
+  if (confirms[action] && !confirm(confirms[action])) return;
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(action);
+  else status.textContent = "未接続のため送れませんでした";
+}
+
+document.querySelectorAll("#panel button[data-action]").forEach(b => b.addEventListener("click", () => send(b.dataset.action)));
+
+// 操作パネルはマウスを動かしたときだけ出し、3 秒動かさなければマウスカーソルと一緒に消す（全画面で出っぱなしにならないように）。
+// パネルの上にいるあいだは消さない
+const panel = document.getElementById("panel");
+let idle = null;
+document.addEventListener("mousemove", () => {
+  document.body.classList.add("active");
+  clearTimeout(idle);
+  if (!panel.matches(":hover")) idle = setTimeout(() => document.body.classList.remove("active"), 3000);
+});
+document.documentElement.addEventListener("mouseleave", () => document.body.classList.remove("active"));
+
+// 全画面の切り替えはページの中だけで済ませる（アプリには送らない）
+const fullscreenButton = document.getElementById("fullscreen");
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(e => console.warn("全画面にできませんでした", e));
+}
+fullscreenButton.addEventListener("click", toggleFullscreen);
+// ミラーと同じく、ダブルクリックでも切り替える
+canvas.addEventListener("dblclick", toggleFullscreen);
+document.addEventListener("fullscreenchange", () => {
+  fullscreenButton.textContent = document.fullscreenElement ? "全画面を終了 (F)" : "全画面 (F)";
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.altKey && !e.metaKey) toggleFullscreen();
+  else if (e.key === "1") send("ja");
+  else if (e.key === "2") send("en");
+  else if (e.key === "3") send("puppet0");
+  else if (e.key === "4") send("puppet1");
+  else if (e.key.toLowerCase() === "r" && !e.ctrlKey && !e.altKey && !e.metaKey) send("reload");
+});
+
+connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+```
+:::
+
+ダブルクリックすれば、各種ブラウザで開くことができます。(一応推奨はEdgeとしている
+
+### WebSocket
+でこのHTMLでどうやって配信を受け取るのかというと、アプリからの通信を受け取っています。
+
+// Quest in apk からWebsocket on usbでブラウザのstage.htmlへの図
+
+そのために、アプリ内でサーバーを立てて、そこからWebSocket配信をしているのですね。
 
 ```cs
 public void Start()
@@ -1680,7 +2018,7 @@ public void Start()
 }
 ```
 
-シーケンス図にしてみるとこんな感じで、ブラウザ側は静的HTML/JSですね。Unityアプリのインパクトはありますが、非常にお手本みたいなWebSocket通信かなと思います。
+シーケンス図にしてみるとこんな感じ。
 
 ```mermaid
 %%{init: {'sequence': {'mirrorActors': false}}}%%
@@ -1721,6 +2059,217 @@ sequenceDiagram
     Srv-->>-Lis: 終了
     Lis-)-Page: Close
 ```
+
+## onair.ps1
+
+して、上記を一斉に実行するonair.ps1が存在します。
+
+// フローチャート
+
+```
+Bundle
+- .apk
+- onair.ps1
+- scripts
+- README.md
+```
+
+onair.ps1とapk, README.mdだけがルートにあって、その他スクリプトはscriptsにまとめてあるという感じですね。
+
+### README.md
+
+せっかくなのでREADME全文も貼っておきます。
+:::details README.md
+```md
+同梱スクリプト群は全て　Windows　OS を前提としている。
+
+# MakeWithPuppet 展示の使い方（Quest）
+
+Quest 単体で動かし、展示 PC には次の 2 つを映す。
+
+- **ミラー**：体験者の視点（scrcpy ＋ 独自のミラーアプリ）
+- **ステージ**：ステージカメラの映像と操作パネル（`scripts/stage.html` を Edge で全画面表示）
+
+Quest と PC はふつう USB で有線接続する。`scripts/config.ini` の `QUEST_IP` に Quest の IP アドレスを書けば、Wi-Fi でもつなげる（映像の安定性は Wi-Fi 次第）。
+
+## 環境構築
+### scrcpy のインストール
+
+今回は scrcpy を映像の取り込みに使う。それを包んで、左目と右目の 2 視点の映像を 1 枚につなぐ独自のミラーアプリ（`scripts/mirror.ps1` と `scripts/mirror/`）で映す。
+[scrcpy](https://github.com/Genymobile/scrcpy/releases) をダウンロード、 `C:\Tools\scrcpy` に展開する。別の場所に置くときは、`scripts/config.ini` の `SCRCPY_DIR` を書き換える。
+
+### 開発者モード
+1. Quest の開発者モードをオンにしておく
+2. Quest を USB でつなぎ、ヘッドセット内の「USB デバッグを許可」で **「このコンピューターを常に許可」にチェックして** 許可する
+
+## `onair.cmd`
+
+下記をすべて実行する全部入りスクリプト。基本はこれをダブルクリックでok。
+
+1. アプリを入れる（入っていないとき、またはこのフォルダの版と違うときだけ）
+2. USB の通り道を作る
+3. Quest でアプリを起動する
+4. ミラーを開く
+5. ステージを開く
+
+## `scripts/*.ps1`
+
+`onair.cmd` が順に呼んでいる個別の処理（PowerShell）。必要に応じて個別で実行可能。
+
+| スクリプト | やること | 引数 |
+|---|---|---|
+| `install.ps1` | このフォルダの apk を Quest に入れる。入っていないとき、または入っている版と違うときだけ | `-Force`：必ず入れ直す |
+| `forward.ps1` | USB の通り道を作る（PC の `127.0.0.1:8080` → Quest の中のアプリ） | なし |
+| `launch.ps1` | Quest でアプリを起動する。動いていれば何もしない | `-Restart`：止めて起動し直す |
+| `mirror.ps1` | ミラーを開く。開いていれば何もしない。ウィンドウの中身は `scripts/mirror/` の C#（入口は `MirrorForm.cs`） | なし |
+| `stage.ps1` | Edge で `stage.html` を枠だけのウィンドウで開く。開いていれば何もしない | なし |
+| `prox.ps1` | 近接センサーを止める（かぶっていなくても画面を止めない） | `-On`：元に戻す |
+
+- **実行のしかた**：右クリック →「PowerShell で実行」。ダブルクリックだとメモ帳で開くだけなので注意。
+- **引数を付けるとき**：コマンドプロンプトから実行する（例：`powershell -ExecutionPolicy Bypass -File scripts\launch.ps1 -Restart`）。
+- `onair.ps1` は上の 6 つを順に呼ぶもので、`onair.cmd` の中身。`lib.ps1` は設定の読み込みなどの共通部分で、単体では使わない。
+- `onair.cmd` だけ `.cmd` なのは、ダブルクリックで動かすため（`.cmd` に日本語を書くと cmd が読み違えるので、中身は `onair.ps1` を呼ぶだけ）。
+
+## ミラーのウィンドウ
+
+`mirror.ps1` が開く、体験者の視点を映すウィンドウ。仕組みと、切り出しの値の決め方は `scripts/mirror/README.md`。
+
+- **操作**：ドラッグで移動。ダブルクリックか `F` / `F11` で全画面の切り替え、`Esc` で全画面をやめる。`Alt+F4` で閉じる。マウスを動かすと、右上に「つなぎ直す (R)」「全画面 (F)」のボタンが出る（3 秒動かさないと、マウスカーソルと一緒に消える）。
+- **つなぎ直し**：Quest がつながって画面がついているあいだだけ映す。外れたりスリープに入ったりすると「Quest を待っています」になり、戻ると 1 秒ほどで映り直す。それでも映像が止まったままのときは `R` でつなぎ直す。体験者が外しているあいだも映しておきたいときは、`prox.ps1` で近接センサーを止める（止めないと、外してしばらくすると画面が消えて「待っています」になる）。
+
+## `scripts/stage.html`
+
+ステージカメラの映像と操作パネルを表示するページ。アプリとは `ws://127.0.0.1:8080/ws`（WebSocket）でつながり、映像を受け取って、操作を送る。
+`stage.ps1` が Edge で開くが、ダブルクリックで普通のブラウザで開いても見られる。
+
+- **つなぎ直し**：アプリを起動し直したり USB を挿し直したりしても、1 秒ごとに自動でつなぎ直す。つながるまでは左下に「接続待ち…」と出る。閉じる必要はない。
+- **操作パネル**：マウスを動かすと右上に出る（日本語 / English / リロード。3 秒動かさないと、マウスカーソルと一緒に消える）。キーは `1` / `2` / `R`。リロードは確認が出る。
+- **全画面の切り替え**：開いた直後はウィンドウで出る（位置と大きさは前に閉じたときのもの）。出したいモニターへドラッグして、ステージの上で `F` かダブルクリック（操作パネルの「全画面」でもよい）で全画面に入り、もう一度押すか `Esc` で抜ける。ブラウザの決まりで、ページは人がキーやクリックで操作しないと全画面になれないので、開くたびに 1 回 `F` を押す。
+- **閉じる**：`Alt+F4` で閉じる。
+- **接続先を変える**：URL の後ろに `?server=ws://…/ws` を付ける（ふつうは不要）。
+
+## `scripts/config.ini`
+
+`scripts/` の各スクリプトが読む設定。展示 PC に合わせて、メモ帳で「キー=値」を書き換える。値は英数字だけにする（`;` で始まる行はコメント）。
+書き換えたら、関係するスクリプトを実行し直すと反映される。
+
+### `[connection]`
+
+| 設定 | 内容 |
+|---|---|
+| `SCRCPY_DIR` | scrcpy を展開したフォルダ |
+| `QUEST_IP` | Quest の IP アドレス。書くと Wi-Fi でつなぐ（空なら USB）。Quest を再起動したあとは、一度 USB でつないでから実行すると、自動で Wi-Fi の待ち受けを有効にしてつなぎ直す |
+| `PORT` | 配信のポート。アプリの設定と合わせる（ふつうは `8080` のまま） |
+
+### `[quest]`
+
+| 設定 | 内容 |
+|---|---|
+| `KEEP_AWAKE` | `1` にすると、かぶっていなくても Quest の画面を止めない（近接センサーを止める）。Quest を再起動すると戻るよ。 |
+
+### `[mirror]`
+
+| 設定 | 内容 |
+|---|---|
+| `MIRROR_MODE` | `pair`（左目の左側と右目の右側をつないで 1 枚にする）か `single`（左目だけ） |
+| `MIRROR_FPS` / `MIRROR_BITRATE` | 画質。フレームレートの上限と、映像のビットレート（`pair` では左右それぞれにかかる） |
+
+### `[mirror.crop]`
+
+Quest 3 は両目の映像が横に並び、目ごとに逆向きに傾いているので、目ごとに回転（度、時計回り）と切り出し（`幅:高さ:左:上`、Quest の画面のピクセル）を合わせる。値は Quest 3 で測ったもの。
+
+| 設定 | 内容 |
+|---|---|
+| `MIRROR_LEFT_ANGLE` / `MIRROR_LEFT_CROP` | `pair` の左目 |
+| `MIRROR_RIGHT_ANGLE` / `MIRROR_RIGHT_CROP` | `pair` の右目。高さは左目とそろえる |
+| `MIRROR_SINGLE_ANGLE` / `MIRROR_SINGLE_CROP` | `single` の片目（左目の真ん中を 16:9 で取る） |
+
+ミラーの映り方を調整するときは、ミラーのウィンドウを閉じて `config.ini` を書き換え、`scripts/mirror.ps1` を実行し直すのがイイらしいです。
+```
+:::
+
+## 思想
+次のことを強く意識していて、
+- 展示に則し軽量で、堅牢である
+- 誰でも手軽に扱える
+
+結果として次のような仕上がりになっています。
+- ローカル完結
+- ワンクリックで実行可能
+- 各アプリが単体で動作可能で、実行タイミングを問わない
+
+ローカル完結で手軽にできつつ、全然動かん！みたいな事態もほぼほぼ回避できていて、結構お気に入りいり。
+あとWebSocketで通信するのは自分にとって結構革命で。今回のようにミラーリングや運営操作はもちろん、協力プレイとかかなり夢が広がる気がしています。
+
+### Q.重くないんすか？
+A. 重いです！が、頑張ってます。
+
+scrcpyへの共有と、サーバー自体は大したことないですが配信へ流すための画像処理をしてるんで、ランタイムの負荷が普通にあります...が、結構頑張って最適化していて、自分の環境(数年落ちのQuest2)で、99%72fps出るようにしてあります。
+
+一応配信側のfpsや解像度が若干犠牲になってて、比べるとわかる、かも。
+
+// 画像
+
+---
+
+得られた展示体験は相当なもので、マジでダブルクリックすると数秒で全部開きます。が、かかった労力もそこそこのもので、その数日があれば機能実装できた気もするんですが、まぁそれは企画からだからなぁ。難しいところ。
+
+### Quest XRはいいぞ
+Good
+- (最適化前提だけど、)30fpsに妥協すればもうちょっとすごいのも動きそう
+- PCのスペックに依存しない。
+- インストールすれば単体で動作可能。手軽に友達に遊んでもらおう。
+
+Bad
+- デバックが死ぬほどめんどくさい(PC XRもある程度同様？)
+- スペックの限界がある
+
+---
+
+なお、WebXRがいい感じらしいので、次があればそっちで作りたい。
+
+## Bundle
+上記は特にQuestXRについて説明しましたが、フォールバックとして、PCXRもビルド出せるようにしてあります。
+
+// Treeママ
+
+### build.cs
+Unity自体のビルドとBundleの構築をします。
+
+これをこうする感じ。
+
+## 最終配布形式
+こんな感じでGitHubで配布してあります。
+
+Questの版はこんな感じ。
+
+PCVRだとこんな感じです。
+
+### scrcpy, adb
+インストールの手間が増えちゃうため、同梱するか悩んだんですが、載せるにはでかいこと、アプリのバージョン違っても共通で動かせるよなーってことで外部ファイルとしました。自動インスコスクリプト...作れる気もしたんだけど、怪しい動きになっちゃいそうだな〜と思ったので却下。ある程度意識して扱ってほしいところでもあるしね。
+
+# モデル
+
+![素体から完成までの移り変わり](/images/puppet-model-history.png)
+
+![手袋の移り変わりと、それぞれへの感想](/images/puppet-model-glove.png)
+
+![Tシャツの移り変わり](/images/puppet-model-shirt.png)
+
+![わきにできたこぶとへこみ](/images/puppet-model-tankobu.png)
+
+# 最適化
+
+
+
+---
+
+なんというか、今見ると全体的に実装雑で苦しい...ぴえん。
+まぁ何はともあれ、これでデジタル人形操りの完成っちゅーわけやな。
+
+
+
+
 
 でWebSocketにjpegを次のような流れで投げるわけです。
 
@@ -1793,31 +2342,3 @@ https://github.com/keijiro/KlakSpout
 上のSpout2が本体で、そのUnity版がKlakSpout。Unity内でSpoutSenderコンポーネントでいい感じに出力してあげて、Spout2のreleaseにあるspout-recieber.exeで見る。と言う形式ですね。
 
 詳しく知らないライブラリだったので若干躊躇いがあったんですが、全然良いライブラリでしたね。ローカル完結で普通に軽いし、UI/ドメイン知識的につまづく部分はちょっとあったけど、機能として必要十分で快適でした。
-
-
-## Tools
-### Build.ps1
-batchモードでビルドするスクリプト。めっちゃ手動だが、CDが可能になった。
-
-### Bundle
-展示用のい感じに
-
-
-# モデル
-
-![素体から完成までの移り変わり](/images/puppet-model-history.png)
-
-![手袋の移り変わりと、それぞれへの感想](/images/puppet-model-glove.png)
-
-![Tシャツの移り変わり](/images/puppet-model-shirt.png)
-
-![わきにできたこぶとへこみ](/images/puppet-model-tankobu.png)
-
-# 最適化
-
-
-
----
-
-なんというか、今見ると全体的に実装雑で苦しい...ぴえん。
-まぁ何はともあれ、これでデジタル人形操りの完成っちゅーわけやな。
