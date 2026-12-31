@@ -520,11 +520,11 @@ public PresetsController<CutType> StagePresets => _stagePresets;
 
 ---
 
-ちなみにSerializedDictionalyの標準実装なんてなかったので、こちらの記事のものを使わせてもらっております。
+ちなみにSerializedDictionaryの標準実装なんてなかったので、こちらの記事のものを使わせてもらっております。
 https://qiita.com/kat_out/items/98420ae6dcdfee58dd07
 なお3年前の記事なので、もしかしたら最適ではない部分などもあるかもです。
 
-ついに6.3では公式サポートされるらしいです。嬉しいですね。
+ついに6.6では公式サポートされるらしいです。嬉しいですね。
 https://zenn.dev/monry/articles/20260616-unity66-serializable-dictionary
 :::
 
