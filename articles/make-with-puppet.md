@@ -754,7 +754,10 @@ flowchart LR
 ```mermaid
 %%{init: {'flowchart': {'nodeSpacing': 14}}}%%
 flowchart LR
-  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"] --> D1["..."]
+  Cuts[cuts] --> C1["どんぶらこ<br>JudgeExecutor"]
+  C1 --> K1["KeepJudge<br>3秒"] --> A1[AndJudge]
+  A1 --> I11["InputJudge：左人差し指 1"]
+  A1 --> I12["InputJudge：右人差し指 1"]
 
   Cuts --> C2["桃から誕生<br>JudgeExecutor"]
   C2 --> K2["KeepJudge<br>3秒"] --> A2[AndJudge]
@@ -763,12 +766,10 @@ flowchart LR
   A2 --> I23["InputJudge：左薬指 0.5"]
   A2 --> I24["InputJudge：右薬指 0.5"]
 
-  Cuts --> C3["お供探し<br>JudgeExecutor"] --> D3["..."]
-  Cuts --> C4["鬼との決戦<br>JudgeExecutor"] --> D4["..."]
-  Cuts --> C5["勝利の帰還<br>FreedomExecutor"]
+  Cuts -.-> Omit["以下省略<br>（お供探し・鬼との決戦・勝利の帰還）"]
 
-  classDef omit fill:none,stroke:none
-  class D1,D3,D4 omit
+  classDef omit fill:none,stroke-dasharray:4 4
+  class Omit omit
 ```
 
 
@@ -934,7 +935,7 @@ public class HandTrackingData
 }
 ```
 
-こんな感じで出来てるわけですね
+クラス図だとこんな感じですね
 
 ```mermaid
 classDiagram
@@ -1067,12 +1068,12 @@ https://github.com/Genymobile/scrcpy
 デフォルトでも結構いい感じだったんですが、視野の問題で手元が見切れてアテンドが難しいという難題が生まれました。
 Questのカメラはこういう2枚なので16:9で取ろうとすると狭くなっちゃうんですね。
 
-![Questの画面には左目と右目の映像が傾いて並んでいる。片目を16:9で切り出すと手元が見切れる](/images/puppet-mirror-eyes.png)
+![プレイヤーの視野は左目と右目を合わせたもの。左目だけを使い、傾きを直して16:9に切り抜くと、両手とも枠の外に出て映らない](/images/puppet-mirror-eyes.png)
 *模式図です*
 
 よって、2つscrcpyを立ち上げ、いい感じに繋ぎ合わせて、それらを1つの自前のアプリとして構築しています。
 
-![左目の左側と右目の右側を切り出し、傾きを直して横に並べる](/images/puppet-mirror-join.png)
+![左目の左側と右目の右側を切り出し、傾きを直して横に並べると、両手とも映る](/images/puppet-mirror-join.png)
 
 よく見ると切れ目があるのですな。
 
@@ -1280,7 +1281,7 @@ requestAnimationFrame(frame);
 ```
 :::
 
-ダブルクリックすれば、各種ブラウザで開くことができます。(一応推奨はEdgeとしている
+ダブルクリックすれば、各種ブラウザで開くことができます。(一応推奨はEdge
 
 ### WebSocket
 でこのHTMLでどうやって配信を受け取るのかというと、アプリからの通信を受け取っています。
@@ -1378,19 +1379,19 @@ flowchart TD
 ```
 
 ```
-Bundle
-- .apk
-- onair.ps1
-- scripts
-- README.md
+Builds/Quest/{ビルド日時}
+├── MakeWithPappet.apk
+├── onair.cmd
+├── README.md
+└── scripts
+    ├── onair.ps1
+    └── ...
 ```
+onair.ps1を呼び出すためのonair.cmdとアプリ本体のapk, README.mdだけがルートにあるってわけなのです。
 
-onair.ps1とapk, README.mdだけがルートにあって、その他スクリプトはscriptsにまとめてあるという感じですね。
 
-### README.md
-
-せっかくなのでREADME全文も貼っておきます。
 :::details README.md
+せっかくなのでREADME全文も貼っておきます。
 ```md
 同梱スクリプト群は全て　Windows　OS を前提としている。
 
